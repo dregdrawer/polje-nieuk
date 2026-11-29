@@ -11,9 +11,13 @@ public enum TapeLayout {
     public static let rec = 0, play = 1, stop = 2, rtz = 3, clear = 4
     public static let speed = 5, motor = 6, wow = 7, flutter = 8, drive = 9, quality = 10, hiss = 11, age = 12
     public static let loop = 13, level = 14, dry = 15, monitor = 16
+    public static let mode = 17, sync = 18, loopTime = 19, keep = 20
+    /// loop length choices (beats; 0 = free: the loop time row)
+    public static let syncBeats: [Double] = [0, 1, 2, 4, 8, 16, 32, 64]
     // inputs: 0 L, 1 R, 2 speed (1 V/oct: 0.1 = twice as fast), 3 play (gate: high plays, low stops), 4 rec (gate)
     // readouts
     public static let posSlot = 0, lengthSlot = 1, speedSlot = 2, stateSlot = 3, levelSlot = 4, capacitySlot = 5
+    public static let loopSlot = 6, beatsSlot = 7
     public static let seconds = 180.0
 
     public static func params() -> [ParamSpec] {
@@ -29,7 +33,11 @@ public enum TapeLayout {
          .toggle("loop", "loop", true),
          ParamSpec("level", "level", 0, 1.5, 1, unit: "%"),
          ParamSpec("dry", "dry", 0, 1, 0, unit: "%"),
-         .toggle("mon", "monitor rec", true)]
+         .toggle("mon", "monitor rec", true),
+         .choice("mode", "mode", ["reels", "tape loop"], def: 0),
+         .choice("sync", "loop length", ["free", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars", "8 bars", "16 bars"], def: 3),
+         ParamSpec("ltime", "loop time", 0.1, 30, 4, unit: "s", curve: .exponential),
+         ParamSpec("keep", "overdub", 0, 1, 0, unit: "%")]
     }
 }
 
@@ -133,8 +141,8 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
     }
 
     /// The tape at `p` (frames), band-limited for speed `s` (≥ 1: the kernel widens so nothing aliases).
-    @inline(__always) private func read(_ p: Double, _ s: Double, _ loop: Bool) -> (Float, Float) {
-        let len = length
+    /// `len`: the span the head runs over (wrapping there when looping); frames from `valid` on are blank tape.
+    @inline(__always) private func read(_ p: Double, _ s: Double, _ loop: Bool, _ len: Int, _ valid: Int) -> (Float, Float) {
         guard len > 0 else { return (0, 0) }
         let half = Double(TapeSinc.zeros) * s
         let lo = Int((p - half).rounded(.up)), hi = Int((p + half).rounded(.down))
@@ -150,9 +158,11 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
                 if k < 0 || k >= len {
                     if loop { k %= len; if k < 0 { k += len } } else { n += 1; continue }
                 }
-                let fr = Float(x - Double(xi))
-                let w = t[xi] + (t[xi + 1] - t[xi]) * fr
-                l += bufL[k] * w; r += bufR[k] * w
+                if k < valid {
+                    let fr = Float(x - Double(xi))
+                    let w = t[xi] + (t[xi + 1] - t[xi]) * fr
+                    l += bufL[k] * w; r += bufR[k] * w
+                }
             }
             n += 1
         }
@@ -167,24 +177,51 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
             for o in outputs { o.update(repeating: 0, count: frames) }
             return
         }
+        // tape loop: a spliced loop of `span` frames (free, or a number of beats at the clock's tempo)
+        let loopMode = params[TapeLayout.mode] > 0.5
+        let beats = TapeLayout.syncBeats[clampIndex(params[TapeLayout.sync], TapeLayout.syncBeats.count)]
+        let loopSecs = beats > 0 ? beats * ctx.samplesPerBeat / sr : Double(params[TapeLayout.loopTime])
+        let span = loopMode ? min(max(safeInt(loopSecs * sr), Int(0.05 * sr)), cap) : length
+        if loopMode && pos >= Double(span) { pos = pos.truncatingRemainder(dividingBy: Double(span)) }
+        let speedK = Double(params[TapeLayout.speed])
+        let motor = Double(params[TapeLayout.motor])
+        let hasCV = isConnected(connected, 2)
+        // clocked loops: at ½×, 1×, 2× … (either way) the loop is held in time with the clock
+        let l2 = log2(max(abs(speedK), 1e-6))
+        let lockable = loopMode && beats > 0 && ctx.running && !hasCV && abs(speedK) >= 0.24 && abs(l2 - l2.rounded()) < 0.01
+        func clockPos(_ b: Double) -> Double {
+            var ph = (b * speedK / beats).truncatingRemainder(dividingBy: 1)
+            if ph < 0 { ph += 1 }
+            return ph * Double(span)
+        }
+        func startPlaying() {
+            if !loopMode { if length > 0 { if !playing && pos >= Double(length) - 1 { pos = 0 }; playing = true }; return }
+            if !playing && lockable && abs(motorV) < 1e-6 {
+                // start ahead of where the clock says by what the motor loses winding up
+                let lag = speedK * (motor > 0.005 ? abs(speedK) * motor / 2 : 0) * sr + speedK * 0.01 * sr
+                var p = clockPos(ctx.beat[0]) + lag
+                p = p.truncatingRemainder(dividingBy: Double(span)); if p < 0 { p += Double(span) }
+                pos = p
+            }
+            playing = true
+        }
         if consumeTrigger(TapeLayout.rtz) { pos = 0 }
-        if consumeTrigger(TapeLayout.play) { if length > 0 { if !playing && pos >= Double(length) - 1 { pos = 0 }; playing = true } }
+        if consumeTrigger(TapeLayout.play) { startPlaying() }
         if consumeTrigger(TapeLayout.stop) { playing = false; if recording { recording = false; contentVersion &+= 1 } }
         if consumeTrigger(TapeLayout.rec) {
             recording.toggle()
-            if recording { playing = true; recPrev = (0, 0) } else { contentVersion &+= 1 }
+            if recording { startPlaying(); playing = true; recPrev = (0, 0) } else { contentVersion &+= 1 }
         }
-        if seekRequest >= 0 { pos = min(seekRequest * sr, Double(max(length - 1, 0))); seekRequest = -1 }
+        if seekRequest >= 0 { pos = min(seekRequest * sr, Double(max(span - 1, 0))); seekRequest = -1 }
 
-        let loop = params[TapeLayout.loop] > 0.5
-        let speedK = Double(params[TapeLayout.speed])
-        let motor = Double(params[TapeLayout.motor])
+        let loop = loopMode || params[TapeLayout.loop] > 0.5
+        let keep = Float(min(max(params[TapeLayout.keep], 0), 1))
         let wow = Double(params[TapeLayout.wow]), flutter = Double(params[TapeLayout.flutter])
         let drive = params[TapeLayout.drive], quality = Double(min(max(params[TapeLayout.quality], 0), 1))
         let hiss = params[TapeLayout.hiss], age = Double(params[TapeLayout.age])
         let level = params[TapeLayout.level], dry = params[TapeLayout.dry], monitor = params[TapeLayout.monitor] > 0.5
         let inL = inputs[0], inR = isConnected(connected, 1) ? inputs[1] : inputs[0]
-        let hasCV = isConnected(connected, 2), cv = inputs[2]
+        let cv = inputs[2]
         let hasPlay = isConnected(connected, 3), playIn = inputs[3]
         let hasRec = isConnected(connected, 4), recIn = inputs[4]
         let oL = outputs[0], oR = outputs[1]
@@ -219,12 +256,12 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
         for i in 0..<frames {
             if hasPlay {
                 let gt = playIn[i]
-                if !playGate && gt > 0.2 { playGate = true; if length > 0 { if pos >= Double(length) - 1 { pos = 0 }; playing = true } }
+                if !playGate && gt > 0.2 { playGate = true; startPlaying() }
                 else if playGate && gt < 0.1 { playGate = false; playing = false }
             }
             if hasRec {
                 let gt = recIn[i]
-                if !recGate && gt > 0.2 { recGate = true; recording = true; playing = true; recPrev = (inL[i], inR[i]) }
+                if !recGate && gt > 0.2 { recGate = true; recording = true; startPlaying(); playing = true; recPrev = (inL[i], inR[i]) }
                 else if recGate && gt < 0.1 { recGate = false; recording = false; contentVersion &+= 1 }
             }
             // the motor
@@ -254,21 +291,39 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
             let xl = inL[i], xr = inR[i]
             var tl: Float = 0, tr: Float = 0
             if recording {
+                // a tape loop plays while it records (sound on sound): what's there before the head writes
+                if loopMode { (tl, tr) = read(pos, min(max(abs(ve), 1), 4), true, span, length) }
                 // write what comes in at the head, across every frame the tape moved past it (slower than
                 // as-recorded: filtered first, so it doesn't alias; it plays back higher at normal speed)
                 recLP.0 += (xl - recLP.0) * recC; recLP.1 += (recLP.0 - recLP.1) * recC
                 recLP.2 += (xr - recLP.2) * recC; recLP.3 += (recLP.2 - recLP.3) * recC
                 let wl = abs(motorV) < 1 ? recLP.1 : xl, wr = abs(motorV) < 1 ? recLP.3 : xr
                 let p0 = pos, p1 = pos + ve
-                if p1 > p0 {
+                if loopMode {
+                    // round and round the loop; new tape is blank, old tape keeps `overdub` of what was on it
+                    var mpos = p1 > p0 ? Int(p0.rounded(.down)) + 1 : Int(p0.rounded(.up)) - 1
+                    while p1 > p0 ? Double(mpos) <= p1 : Double(mpos) >= p1 {
+                        let f = Float(abs((Double(mpos) - p0) / (p1 - p0)))
+                        let nl = recPrev.0 + (wl - recPrev.0) * f, nr = recPrev.1 + (wr - recPrev.1) * f
+                        var k = mpos % span; if k < 0 { k += span }
+                        if k >= length {
+                            if k > length { (bufL + length).update(repeating: 0, count: k - length); (bufR + length).update(repeating: 0, count: k - length) }
+                            bufL[k] = nl; bufR[k] = nr
+                            length = k + 1
+                        } else {
+                            bufL[k] = bufL[k] * keep + nl; bufR[k] = bufR[k] * keep + nr
+                        }
+                        mpos += p1 > p0 ? 1 : -1
+                    }
+                } else if p1 > p0 {
                     var mpos = Int(p0.rounded(.down)) + 1
                     while Double(mpos) <= p1 {
                         if mpos >= cap { recording = false; contentVersion &+= 1; break }
                         if mpos >= 0 {
                             let f = Float((Double(mpos) - p0) / (p1 - p0))
-                            bufL[mpos] = recPrev.0 + (wl - recPrev.0) * f
-                            bufR[mpos] = recPrev.1 + (wr - recPrev.1) * f
-                            if mpos >= length { length = mpos + 1 }
+                            let nl = recPrev.0 + (wl - recPrev.0) * f, nr = recPrev.1 + (wr - recPrev.1) * f
+                            if mpos < length { bufL[mpos] = bufL[mpos] * keep + nl; bufR[mpos] = bufR[mpos] * keep + nr }
+                            else { bufL[mpos] = nl; bufR[mpos] = nr; length = mpos + 1 }
                         }
                         mpos += 1
                     }
@@ -277,24 +332,37 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
                     while Double(mpos) >= p1 && mpos >= 0 {
                         if mpos < length {
                             let f = Float((p0 - Double(mpos)) / (p0 - p1))
-                            bufL[mpos] = recPrev.0 + (wl - recPrev.0) * f
-                            bufR[mpos] = recPrev.1 + (wr - recPrev.1) * f
+                            bufL[mpos] = bufL[mpos] * keep + recPrev.0 + (wl - recPrev.0) * f
+                            bufR[mpos] = bufR[mpos] * keep + recPrev.1 + (wr - recPrev.1) * f
                         }
                         mpos -= 1
                     }
                 }
                 recPrev = (wl, wr)
-                pos = max(p1, 0)
-                if monitor { tl = xl; tr = xr }
-            } else if length > 0 {
+                if loopMode {
+                    var p = p1.truncatingRemainder(dividingBy: Double(span)); if p < 0 { p += Double(span) }
+                    pos = p
+                } else { pos = max(p1, 0) }
+                if monitor { tl += xl; tr += xr }
+            } else if span > 0 {
                 if av > 1e-5 {
-                    held = read(pos, min(max(abs(ve), 1), 4), loop)
+                    held = read(pos, min(max(abs(ve), 1), 4), loop, span, length)
                     pos += ve
-                    let len = Double(length)
+                    let len = Double(span)
                     if pos >= len { if loop { pos -= len } else { pos = len - 1; playing = false; motorV = 0; v = 0 } }
                     else if pos < 0 { if loop { pos += len } else { pos = 0; playing = false; motorV = 0; v = 0 } }
                 }
                 tl = held.0; tr = held.1
+            }
+            // clocked: nudge the loop toward where the clock says it is — slowly, so wow and flutter stay;
+            // a jump (the clock restarting) puts it straight there
+            if lockable && playing && abs(motorV - speedK) < 1e-4 {
+                let L = Double(span), want = clockPos(ctx.beat[i])
+                var err = want - pos
+                if err > L / 2 { err -= L } else if err < -L / 2 { err += L }
+                if abs(err) > max(L / 8, 0.25 * sr) { pos = want }
+                else { pos += min(max(err * 2e-5, -0.005), 0.005) }
+                if pos >= L { pos -= L } else if pos < 0 { pos += L }
             }
 
             // saturation: the highs pushed up into it and brought back down after, so they squash first
@@ -336,7 +404,9 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
         if recording { contentVersion &+= 1 }
         peak = max(pk, peak * 0.8)
         readouts[TapeLayout.posSlot] = Float(pos / sr)
-        readouts[TapeLayout.lengthSlot] = Float(Double(length) / sr)
+        readouts[TapeLayout.lengthSlot] = Float(Double(span) / sr)
+        readouts[TapeLayout.loopSlot] = loopMode ? 1 : 0
+        readouts[TapeLayout.beatsSlot] = loopMode ? Float(beats) : 0
         readouts[TapeLayout.speedSlot] = Float(v)
         readouts[TapeLayout.stateSlot] = recording ? 2 : (playing ? 1 : 0)
         readouts[TapeLayout.levelSlot] = peak

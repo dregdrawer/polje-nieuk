@@ -303,6 +303,14 @@ enum BoxLayout {
         var all = spec.params.indices.filter { !spec.params[$0].isTrigger }
         // roll: where its view sits is set by the scrollbar beside the grid, not a row
         if spec.kind == "roll" { all.removeAll { spec.params[$0].key == "low" } }
+        // tape: the mode first, then what that mode needs (reels: loop at the end; tape loop: its length)
+        if spec.kind == "tape" {
+            let loopMode = (node.params["mode"] ?? 0) > 0.5, synced = (node.params["sync"] ?? 3).rounded() > 0
+            let order = loopMode ? ["mode", "sync"] + (synced ? [] : ["ltime"]) + ["keep"] : ["mode"]
+            let hide: Set<String> = loopMode ? ["loop"] : ["sync", "ltime"]
+            let first = order.compactMap { k in all.first { spec.params[$0].key == k } }
+            all = first + all.filter { !first.contains($0) && !hide.contains(spec.params[$0].key) }
+        }
         // the algorithm/type selector is stored last (so old cables keep their slots) but shown first
         if let a = all.firstIndex(where: { spec.params[$0].key == "algo" }) { all.insert(all.remove(at: a), at: 0) }
         // voices is stored last too (old cables keep their slots); shown second, under the engine / shape

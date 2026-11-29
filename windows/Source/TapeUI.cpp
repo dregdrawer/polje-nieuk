@@ -30,7 +30,10 @@ Pt tangent(Pt p, Pt c, float r) {
 }
 
 
+void drawLoop(GC& g, Pt size, DSPNode* d, const juce::String& id);
+
 void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
+    if (d->readouts[TapeLayout::loopSlot] > 0.5f) { drawLoop(g, size, d, id); return; }
     float w = size.x, h = size.y;
     double pos = d->readouts[TapeLayout::posSlot], len = d->readouts[TapeLayout::lengthSlot];
     double v = d->readouts[TapeLayout::speedSlot]; int st = int(d->readouts[TapeLayout::stateSlot]);
@@ -111,13 +114,103 @@ void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
     if (st == 2 && int(now * 2.5) % 2 == 0) g.fillEllipse(circle({ 8, 8 }, 3.5f), Theme::rec);
 }
 
+void vuNeedle(GC& g, Pt vc, float vr, double vu, double v) {
+    double db = 20 * std::log10(std::max(vu, 1e-4));
+    double frac = std::clamp((db + 30) / 33, 0.0, 1.0);
+    const double pi = juce::MathConstants<double>::pi, a0 = pi * 1.2, a1 = pi * 1.8;
+    auto arc = [&](double from, double to) {
+        juce::Path p;
+        for (int k = 0; k <= 16; ++k) {
+            double t = from + (to - from) * k / 16;
+            Pt q { vc.x + vr * float(std::cos(t)), vc.y + vr * float(std::sin(t)) };
+            if (k == 0) p.startNewSubPath(q); else p.lineTo(q);
+        }
+        return p;
+    };
+    g.stroke(arc(a0, a0 + (a1 - a0) * 0.9), Theme::faint(), 1.5f);
+    g.stroke(arc(a0 + (a1 - a0) * 0.9, a1), Theme::rec.withMultipliedAlpha(0.8f), 1.5f);
+    double na = a0 + (a1 - a0) * frac;
+    g.line(vc, { vc.x + (vr + 2) * float(std::cos(na)), vc.y + (vr + 2) * float(std::sin(na)) }, Theme::text(), 1);
+    g.text(juce::String(v, 2) + juce::String::fromUTF8("\xc3\x97"), { vc.x, vc.y + 8 }, 8, std::abs(v) > 0.001 ? Theme::text() : Theme::dim());
+}
+
+/// Tape loop: a spliced loop of tape round two rollers, past the head; the splice and the marks on the tape go
+/// round with it, so the splice passes the head just as the loop starts again.
+void drawLoop(GC& g, Pt size, DSPNode* d, const juce::String& id) {
+    const double pi = juce::MathConstants<double>::pi;
+    float w = size.x, h = size.y;
+    double pos = d->readouts[TapeLayout::posSlot], len = std::max(double(d->readouts[TapeLayout::lengthSlot]), 0.01);
+    double v = d->readouts[TapeLayout::speedSlot]; int st = int(d->readouts[TapeLayout::stateSlot]);
+    double level = d->readouts[TapeLayout::levelSlot];
+    auto& s = reels[id];
+    double now = nowSeconds();
+    double dt = s.t == 0 ? 0 : std::min(now - s.t, 0.1);
+    s.t = now;
+    float cy = h * 0.42f;
+    float rr = std::max(std::min(h * 0.32f, w * 0.13f), 6.0f);
+    Pt c1 { w * 0.25f, cy }, c2 { w * 0.75f, cy };
+    double D = double(c2.x - c1.x), R = double(rr) + 1.5;
+    double P = 2 * D + 2 * pi * R;
+    auto point = [&](double s0) -> Pt {
+        double t = std::fmod(s0, P); if (t < 0) t += P;
+        if (t < D) return { c1.x + float(t), cy + float(R) };
+        t -= D;
+        if (t < pi * R) { double a = pi / 2 - t / R; return { c2.x + float(R * std::cos(a)), cy + float(R * std::sin(a)) }; }
+        t -= pi * R;
+        if (t < D) return { c2.x - float(t), cy - float(R) };
+        t -= D;
+        double a = -pi / 2 - t / R;
+        return { c1.x + float(R * std::cos(a)), cy + float(R * std::sin(a)) };
+    };
+    s.a += P / len * v * dt / R;
+    s.vu += (std::min(level, 1.6) - s.vu) * std::min(dt * 10, 1.0);
+
+    juce::Path loop;
+    loop.startNewSubPath(point(0));
+    for (int k = 1; k <= 96; ++k) loop.lineTo(point(P * double(k) / 96));
+    g.stroke(loop, Theme::dim(), 1.6f);
+    Pt head { w * 0.5f, cy + float(R) };
+    double sHead = double(head.x - c1.x);
+    double frac = std::fmod(pos / len, 1.0); if (frac < 0) frac += 1;
+    double splice = sHead - frac * P;
+    for (int k = 1; k < 12; ++k) g.fillEllipse(circle(point(splice + P * double(k) / 12), 1.1f), Theme::faint());
+    juce::Path sp;
+    sp.startNewSubPath(point(splice - 3)); sp.lineTo(point(splice)); sp.lineTo(point(splice + 3));
+    g.stroke(sp, Theme::text(), 3);
+    for (auto c : { c1, c2 }) {
+        g.fillEllipse(circle(c, rr), Theme::row());
+        g.strokeEllipse(circle(c, rr), Theme::border(), 1.2f);
+        juce::Path spokes;
+        for (int k = 0; k < 3; ++k) {
+            double t = -s.a + double(k) * 2 * pi / 3;
+            spokes.startNewSubPath(c.x + rr * 0.25f * float(std::cos(t)), c.y + rr * 0.25f * float(std::sin(t)));
+            spokes.lineTo(c.x + rr * 0.85f * float(std::cos(t)), c.y + rr * 0.85f * float(std::sin(t)));
+        }
+        g.stroke(spokes, Theme::dim(), 1.4f);
+        g.fillEllipse(circle(c, rr * 0.18f), Theme::dim());
+    }
+    g.fillRounded(Rect(head.x - 8, head.y + 1, 16, 7), 2, st == 2 ? Theme::rec : Theme::fill());
+    Pt cap { w * 0.62f, cy + float(R) + 3 };
+    g.fillEllipse(circle(cap, 2.5f), Theme::text());
+    g.strokeEllipse(circle({ cap.x, cap.y + 3.5f }, 3.5f), Theme::dim(), 1);
+    float vr = std::max(std::min(float(D) / 2 - rr - 6, rr * 0.7f), 7.0f);
+    vuNeedle(g, { w * 0.5f, cy + vr * 0.3f }, vr, s.vu, v);
+    if (st == 2 && int(now * 2.5) % 2 == 0) g.fillEllipse(circle({ w - 8, 8 }, 3.5f), Theme::rec);
+}
+
+juce::String beatsLabel(float b) {
+    if (b >= 4) { int bars = int(b / 4); return bars == 1 ? juce::String("1 bar") : juce::String(bars) + " bars"; }
+    return b == 1 ? juce::String("1 beat") : juce::String(int(b)) + " beats";
+}
+
 void drawStrip(GC& g, Pt size, DSPNode* d, float label) {
     double pos = d->readouts[TapeLayout::posSlot], len = d->readouts[TapeLayout::lengthSlot];
     int st = int(d->readouts[TapeLayout::stateSlot]);
     float midY = size.y / 2;
-    if (len <= 0 && st != 2) { g.text("drop an audio file here or press REC", { size.x / 2, midY }, 8, Theme::dim()); return; }
+    if (len <= 0 && st != 2 && d->readouts[TapeLayout::loopSlot] < 0.5f) { g.text("drop an audio file here or press REC", { size.x / 2, midY }, 8, Theme::dim()); return; }
     g.textLeft(timeText(pos), { 4, midY }, 9, Theme::text());
-    g.textRight(timeText(len), { size.x - 4, midY }, 9, Theme::dim());
+    float beats = d->readouts[TapeLayout::beatsSlot];
+    g.textRight(beats > 0 ? beatsLabel(beats) : timeText(len), { size.x - 4, midY }, 9, Theme::dim());
     Rect bar(label, midY - 3, size.x - 2 * label, 6);
     g.fillRounded(bar, 3, Theme::row());
     float f = len > 0 ? float(std::clamp(pos / len, 0.0, 1.0)) : 0;
@@ -141,7 +234,8 @@ public:
             part("tape", deck(r), [d] {
                 float v = d->readouts[TapeLayout::speedSlot], lv = d->readouts[TapeLayout::levelSlot], st = d->readouts[TapeLayout::stateSlot];
                 if (std::abs(v) > 0.0002f || lv > 0.0005f || st > 1.5f) return int64_t(nowSeconds() * 240);
-                return LiveSig::q(d->readouts[TapeLayout::posSlot], 20) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7 + int64_t(st) * 131;
+                return LiveSig::q(d->readouts[TapeLayout::posSlot], 20) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7 + int64_t(st) * 131
+                     + int64_t(d->readouts[TapeLayout::loopSlot]) * 977;
             }, [d, nid, this](GC& g, Pt size) {
                 drawDeck(g, size, d, nid);
                 // the ports down the sides (2 points: the deck starts that far into the display)
@@ -149,7 +243,8 @@ public:
                 for (size_t i = 0; i < spec.outputs.size(); ++i) g.textRight(spec.outputs[i], { size.x, BoxLayout::tapePortY(int(i)) - 2 }, 8, Theme::dim());
             }, 1, true),
             part("tapebar", strip(r), [d] {
-                return LiveSig::q(d->readouts[TapeLayout::posSlot], 200) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7;
+                return LiveSig::q(d->readouts[TapeLayout::posSlot], 200) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7
+                     + int64_t(d->readouts[TapeLayout::beatsSlot]) * 31 + int64_t(d->readouts[TapeLayout::loopSlot]) * 977;
             }, [d](GC& g, Pt size) { drawStrip(g, size, d, label); })
         };
     }

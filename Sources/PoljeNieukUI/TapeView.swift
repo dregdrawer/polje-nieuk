@@ -24,6 +24,7 @@ final class TapeDisplay: NativeDisplay {
             // moving (or the needle still falling, or the REC light blinking): every frame; still: one picture
             if abs(v) > 0.0002 || lv > 0.0005 || st > 1.5 { return Int(CACurrentMediaTime() * 240) }
             return LiveSig.q(d.readouts[TapeLayout.posSlot], 20) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7 &+ Int(st) &* 131
+                &+ Int(d.readouts[TapeLayout.loopSlot]) &* 977
         }) { [spec] g, size in
             TapeDisplay.drawDeck(g, size, d, nid)
             // the ports down the sides (2 points: the deck starts that far into the display)
@@ -36,6 +37,7 @@ final class TapeDisplay: NativeDisplay {
         }
         let bar = part("tapebar", strip(r), signature: {
             LiveSig.q(d.readouts[TapeLayout.posSlot], 200) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7
+                &+ Int(d.readouts[TapeLayout.beatsSlot]) &* 31 &+ Int(d.readouts[TapeLayout.loopSlot]) &* 977
         }) { g, size in TapeDisplay.drawStrip(g, size, d) }
         return [reels, bar]
     }
@@ -57,6 +59,7 @@ final class TapeDisplay: NativeDisplay {
     }
 
     static func drawDeck(_ g: LiveGC, _ size: CGSize, _ d: DSPNode, _ id: UUID) {
+        if d.readouts[TapeLayout.loopSlot] > 0.5 { drawLoop(g, size, d, id); return }
         let w = size.width, h = size.height
         let pos = Double(d.readouts[TapeLayout.posSlot]), len = Double(d.readouts[TapeLayout.lengthSlot])
         let v = Double(d.readouts[TapeLayout.speedSlot]), st = Int(d.readouts[TapeLayout.stateSlot])
@@ -144,16 +147,107 @@ final class TapeDisplay: NativeDisplay {
         }
     }
 
+    /// Tape loop: a spliced loop of tape round two rollers, past the head; the splice and the marks on the tape go
+    /// round with it, so the splice passes the head just as the loop starts again.
+    static func drawLoop(_ g: LiveGC, _ size: CGSize, _ d: DSPNode, _ id: UUID) {
+        let w = size.width, h = size.height
+        let pos = Double(d.readouts[TapeLayout.posSlot]), len = max(Double(d.readouts[TapeLayout.lengthSlot]), 0.01)
+        let v = Double(d.readouts[TapeLayout.speedSlot]), st = Int(d.readouts[TapeLayout.stateSlot])
+        let level = Double(d.readouts[TapeLayout.levelSlot])
+        var s = TapeReels.state[id] ?? .init()
+        let now = CACurrentMediaTime()
+        let dt = s.t == 0 ? 0 : min(now - s.t, 0.1)
+        s.t = now
+        let cy = h * 0.42
+        let rr = max(min(h * 0.32, w * 0.13), 6)
+        let c1 = CGPoint(x: w * 0.25, y: cy), c2 = CGPoint(x: w * 0.75, y: cy)
+        let D = Double(c2.x - c1.x), R = Double(rr) + 1.5            // the tape runs just outside the rollers
+        let P = 2 * D + 2 * Double.pi * R
+        func point(_ s0: Double) -> CGPoint {
+            var t = s0.truncatingRemainder(dividingBy: P); if t < 0 { t += P }
+            if t < D { return CGPoint(x: c1.x + CGFloat(t), y: cy + CGFloat(R)) }
+            t -= D
+            if t < Double.pi * R { let a = Double.pi / 2 - t / R; return CGPoint(x: c2.x + CGFloat(R * cos(a)), y: cy + CGFloat(R * sin(a))) }
+            t -= Double.pi * R
+            if t < D { return CGPoint(x: c2.x - CGFloat(t), y: cy - CGFloat(R)) }
+            t -= D
+            let a = -Double.pi / 2 - t / R
+            return CGPoint(x: c1.x + CGFloat(R * cos(a)), y: cy + CGFloat(R * sin(a)))
+        }
+        // the rollers turn as fast as the tape: once round the loop per loop length
+        s.a += P / len * v * dt / R
+        s.vu += (min(level, 1.6) - s.vu) * min(dt * 10, 1)
+        TapeReels.state[id] = s
+
+        // the tape: the head sits under it at the middle; the splice passed the head `pos` ago
+        var loop = Path()
+        loop.move(to: point(0))
+        for k in 1...96 { loop.addLine(to: point(P * Double(k) / 96)) }
+        g.stroke(loop, with: .color(Theme.dim), lineWidth: 1.6)
+        let head = CGPoint(x: w * 0.5, y: cy + CGFloat(R))
+        let sHead = Double(head.x - c1.x)
+        var frac = (pos / len).truncatingRemainder(dividingBy: 1); if frac < 0 { frac += 1 }
+        let splice = sHead - frac * P
+        for k in 1..<12 {
+            let p = point(splice + P * Double(k) / 12)
+            g.fill(circle(p, 1.1), with: .color(Theme.faint))
+        }
+        var sp = Path()
+        sp.move(to: point(splice - 3)); sp.addLine(to: point(splice)); sp.addLine(to: point(splice + 3))
+        g.stroke(sp, with: .color(Theme.text), lineWidth: 3)
+        for c in [c1, c2] {
+            g.fill(circle(c, rr), with: .color(Theme.row))
+            g.stroke(circle(c, rr), with: .color(Theme.border), lineWidth: 1.2)
+            var spokes = Path()
+            for k in 0..<3 {
+                let t = -s.a + Double(k) * 2 * .pi / 3
+                spokes.move(to: CGPoint(x: c.x + rr * 0.25 * CGFloat(cos(t)), y: c.y + rr * 0.25 * CGFloat(sin(t))))
+                spokes.addLine(to: CGPoint(x: c.x + rr * 0.85 * CGFloat(cos(t)), y: c.y + rr * 0.85 * CGFloat(sin(t))))
+            }
+            g.stroke(spokes, with: .color(Theme.dim), lineWidth: 1.4)
+            g.fill(circle(c, rr * 0.18), with: .color(Theme.dim))
+        }
+        // head, capstan and pinch roller under the tape
+        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y + 1, width: 16, height: 7), cornerRadius: 2),
+               with: .color(st == 2 ? Theme.rec : Theme.fill))
+        let cap = CGPoint(x: w * 0.62, y: cy + CGFloat(R) + 3)
+        g.fill(circle(cap, 2.5), with: .color(Theme.text))
+        g.stroke(circle(CGPoint(x: cap.x, y: cap.y + 3.5), 3.5), with: .color(Theme.dim), lineWidth: 1)
+        // VU needle and speed inside the loop
+        let vr = max(min(CGFloat(D) / 2 - rr - 6, rr * 0.7), 7), vc = CGPoint(x: w * 0.5, y: cy + vr * 0.3)
+        let db = 20 * log10(max(s.vu, 1e-4))
+        let fr = min(max((db + 30) / 33, 0), 1)
+        let a0 = Double.pi * 1.2, a1 = Double.pi * 1.8
+        var arc = Path(); arc.addArc(center: vc, radius: vr, startAngle: .radians(a0), endAngle: .radians(a0 + (a1 - a0) * 0.9), clockwise: false)
+        g.stroke(arc, with: .color(Theme.faint), lineWidth: 1.5)
+        var red = Path(); red.addArc(center: vc, radius: vr, startAngle: .radians(a0 + (a1 - a0) * 0.9), endAngle: .radians(a1), clockwise: false)
+        g.stroke(red, with: .color(Theme.rec.opacity(0.8)), lineWidth: 1.5)
+        let na = a0 + (a1 - a0) * fr
+        var needle = Path()
+        needle.move(to: vc)
+        needle.addLine(to: CGPoint(x: vc.x + (vr + 2) * CGFloat(cos(na)), y: vc.y + (vr + 2) * CGFloat(sin(na))))
+        g.stroke(needle, with: .color(Theme.text), lineWidth: 1)
+        g.draw(LiveText(String(format: "%.2f×", v), size: 8, color: abs(v) > 0.001 ? Theme.text : Theme.dim), at: CGPoint(x: vc.x, y: vc.y + 8))
+        if st == 2 && Int(now * 2.5) % 2 == 0 { g.fill(circle(CGPoint(x: w - 8, y: 8), 3.5), with: .color(Theme.rec)) }
+    }
+
+    /// "1 bar", "4 bars", "2 beats" (a clocked loop's length).
+    static func beatsLabel(_ b: Float) -> String {
+        if b >= 4 { let bars = Int(b / 4); return bars == 1 ? "1 bar" : "\(bars) bars" }
+        return b == 1 ? "1 beat" : "\(Int(b)) beats"
+    }
+
     static func drawStrip(_ g: LiveGC, _ size: CGSize, _ d: DSPNode) {
         let pos = Double(d.readouts[TapeLayout.posSlot]), len = Double(d.readouts[TapeLayout.lengthSlot])
         let st = Int(d.readouts[TapeLayout.stateSlot])
         let midY = size.height / 2
-        if len <= 0 && st != 2 {
+        if len <= 0 && st != 2 && d.readouts[TapeLayout.loopSlot] < 0.5 {
             g.draw(LiveText("drop an audio file here or press REC", size: 8, color: Theme.dim), at: CGPoint(x: size.width / 2, y: midY))
             return
         }
         g.draw(LiveText(time(pos), size: 9, color: Theme.text), at: CGPoint(x: 4, y: midY), anchor: .leading)
-        g.draw(LiveText(time(len), size: 9, color: Theme.dim), at: CGPoint(x: size.width - 4, y: midY), anchor: .trailing)
+        let beats = d.readouts[TapeLayout.beatsSlot]
+        g.draw(LiveText(beats > 0 ? beatsLabel(beats) : time(len), size: 9, color: Theme.dim), at: CGPoint(x: size.width - 4, y: midY), anchor: .trailing)
         let bar = CGRect(x: label, y: midY - 3, width: size.width - 2 * label, height: 6)
         g.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(Theme.row))
         let f = len > 0 ? CGFloat(min(max(pos / len, 0), 1)) : 0

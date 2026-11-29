@@ -63,8 +63,8 @@ public:
 
     float noise() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng) / 2147483648.0f - 1; }
 
-    void read(double p, double s, bool loop, float& outL, float& outR) {
-        int len = length;
+    /// len: the span the head runs over (wrapping there when looping); frames from `valid` on are blank tape
+    void read(double p, double s, bool loop, int len, int valid, float& outL, float& outR) {
         if (len <= 0) { outL = outR = 0; return; }
         double half = double(TapeSinc::zeros) * s;
         int lo = int(std::ceil(p - half)), hi = int(std::floor(p + half));
@@ -79,9 +79,11 @@ public:
                 if (k < 0 || k >= len) {
                     if (loop) { k %= len; if (k < 0) k += len; } else continue;
                 }
-                float fr = float(x - double(xi));
-                float w = t[xi] + (t[xi + 1] - t[xi]) * fr;
-                l += bufL[size_t(k)] * w; r += bufR[size_t(k)] * w;
+                if (k < valid) {
+                    float fr = float(x - double(xi));
+                    float w = t[xi] + (t[xi + 1] - t[xi]) * fr;
+                    l += bufL[size_t(k)] * w; r += bufR[size_t(k)] * w;
+                }
             }
         }
         float g = float(1 / s);
@@ -93,25 +95,47 @@ public:
         double sr = sampleRate;
         if (consumeTrigger(TapeLayout::clear)) { length = 0; pos = 0; recording = false; playing = false; ++version; }
         if (guard.busy()) { for (auto& o : outputs) std::fill(o.begin(), o.begin() + frames, 0.0f); return; }
+        // tape loop: a spliced loop of `span` frames (free, or a number of beats at the clock's tempo)
+        bool loopMode = params[TapeLayout::mode] > 0.5f;
+        double beats = TapeLayout::syncBeats[clampIndex(params[TapeLayout::sync], TapeLayout::syncCount)];
+        double loopSecs = beats > 0 ? beats * ctx.samplesPerBeat / sr : double(params[TapeLayout::loopTime]);
+        int span = loopMode ? std::min(std::max(safeInt(loopSecs * sr), int(0.05 * sr)), cap) : length;
+        if (loopMode && pos >= double(span)) pos = std::fmod(pos, double(span));
+        double speedK = params[TapeLayout::speed];
+        double motor = params[TapeLayout::motor];
+        bool hasCV = isConnected(con, 2);
+        // clocked loops: at ½×, 1×, 2× … (either way) the loop is held in time with the clock
+        double l2 = std::log2(std::max(std::abs(speedK), 1e-6));
+        bool lockable = loopMode && beats > 0 && ctx.running && !hasCV && std::abs(speedK) >= 0.24 && std::abs(l2 - std::round(l2)) < 0.01;
+        auto clockPos = [&](double b) { double ph = std::fmod(b * speedK / beats, 1.0); if (ph < 0) ph += 1; return ph * double(span); };
+        auto startPlaying = [&] {
+            if (!loopMode) { if (length > 0) { if (!playing && pos >= double(length) - 1) pos = 0; playing = true; } return; }
+            if (!playing && lockable && std::abs(motorV) < 1e-6) {
+                // start ahead of where the clock says by what the motor loses winding up
+                double lag = speedK * (motor > 0.005 ? std::abs(speedK) * motor / 2 : 0) * sr + speedK * 0.01 * sr;
+                double p = std::fmod(clockPos(ctx.beat[0]) + lag, double(span)); if (p < 0) p += double(span);
+                pos = p;
+            }
+            playing = true;
+        };
         if (consumeTrigger(TapeLayout::rtz)) pos = 0;
-        if (consumeTrigger(TapeLayout::play)) { if (length > 0) { if (!playing && pos >= double(length) - 1) pos = 0; playing = true; } }
+        if (consumeTrigger(TapeLayout::play)) startPlaying();
         if (consumeTrigger(TapeLayout::stop)) { playing = false; if (recording) { recording = false; ++version; } }
         if (consumeTrigger(TapeLayout::rec)) {
             recording = !recording;
-            if (recording) { playing = true; recPrev0 = recPrev1 = 0; } else ++version;
+            if (recording) { startPlaying(); playing = true; recPrev0 = recPrev1 = 0; } else ++version;
         }
-        if (double sk = seekRequest.exchange(-1); sk >= 0) pos = std::min(sk * sr, double(std::max(length - 1, 0)));
+        if (double sk = seekRequest.exchange(-1); sk >= 0) pos = std::min(sk * sr, double(std::max(span - 1, 0)));
 
-        bool loop = params[TapeLayout::loop] > 0.5f;
-        double speedK = params[TapeLayout::speed];
-        double motor = params[TapeLayout::motor];
+        bool loop = loopMode || params[TapeLayout::loop] > 0.5f;
+        float keep = std::min(std::max(params[TapeLayout::keep], 0.0f), 1.0f);
         double wow = params[TapeLayout::wow], flutter = params[TapeLayout::flutter];
         float drive = params[TapeLayout::drive];
         double quality = double(std::min(std::max(params[TapeLayout::quality], 0.0f), 1.0f));
         float hiss = params[TapeLayout::hiss]; double age = params[TapeLayout::age];
         float level = params[TapeLayout::level], dry = params[TapeLayout::dry]; bool monitor = params[TapeLayout::monitor] > 0.5f;
         const float* inL = in[0]; const float* inR = isConnected(con, 1) ? in[1] : in[0];
-        bool hasCV = isConnected(con, 2); const float* cv = in[2];
+        const float* cv = in[2];
         bool hasPlay = isConnected(con, 3); const float* playIn = in[3];
         bool hasRec = isConnected(con, 4); const float* recIn = in[4];
         float* oL = out(0); float* oR = out(1);
@@ -147,12 +171,12 @@ public:
         for (int i = 0; i < frames; ++i) {
             if (hasPlay) {
                 float gt = playIn[i];
-                if (!playGate && gt > 0.2f) { playGate = true; if (length > 0) { if (pos >= double(length) - 1) pos = 0; playing = true; } }
+                if (!playGate && gt > 0.2f) { playGate = true; startPlaying(); }
                 else if (playGate && gt < 0.1f) { playGate = false; playing = false; }
             }
             if (hasRec) {
                 float gt = recIn[i];
-                if (!recGate && gt > 0.2f) { recGate = true; recording = true; playing = true; recPrev0 = inL[i]; recPrev1 = inR[i]; }
+                if (!recGate && gt > 0.2f) { recGate = true; recording = true; startPlaying(); playing = true; recPrev0 = inL[i]; recPrev1 = inR[i]; }
                 else if (recGate && gt < 0.1f) { recGate = false; recording = false; ++version; }
             }
             // the motor
@@ -181,42 +205,68 @@ public:
             float xl = inL[i], xr = inR[i];
             float tl = 0, tr = 0;
             if (recording) {
+                // a tape loop plays while it records (sound on sound): what's there before the head writes
+                if (loopMode) read(pos, std::min(std::max(std::abs(ve), 1.0), 4.0), true, span, length, tl, tr);
                 // write what comes in at the head, across every frame the tape moved past it
                 lp0 += (xl - lp0) * recC; lp1 += (lp0 - lp1) * recC;
                 lp2 += (xr - lp2) * recC; lp3 += (lp2 - lp3) * recC;
                 float wl = std::abs(motorV) < 1 ? lp1 : xl, wr = std::abs(motorV) < 1 ? lp3 : xr;
                 double p0 = pos, p1 = pos + ve;
-                if (p1 > p0) {
+                if (loopMode) {
+                    // round and round the loop; new tape is blank, old tape keeps `overdub` of what was on it
+                    bool fwd = p1 > p0;
+                    for (int mp = fwd ? int(std::floor(p0)) + 1 : int(std::ceil(p0)) - 1; fwd ? double(mp) <= p1 : double(mp) >= p1; mp += fwd ? 1 : -1) {
+                        float f = float(std::abs((double(mp) - p0) / (p1 - p0)));
+                        float nl = recPrev0 + (wl - recPrev0) * f, nr = recPrev1 + (wr - recPrev1) * f;
+                        int k2 = mp % span; if (k2 < 0) k2 += span;
+                        if (k2 >= length) {
+                            if (k2 > length) { std::fill(bl + length, bl + k2, 0.0f); std::fill(br + length, br + k2, 0.0f); }
+                            bl[k2] = nl; br[k2] = nr;
+                            length = k2 + 1;
+                        } else { bl[k2] = bl[k2] * keep + nl; br[k2] = br[k2] * keep + nr; }
+                    }
+                } else if (p1 > p0) {
                     for (int mp = int(std::floor(p0)) + 1; double(mp) <= p1; ++mp) {
                         if (mp >= cap) { recording = false; ++version; break; }
                         if (mp >= 0) {
                             float f = float((double(mp) - p0) / (p1 - p0));
-                            bl[mp] = recPrev0 + (wl - recPrev0) * f;
-                            br[mp] = recPrev1 + (wr - recPrev1) * f;
-                            if (mp >= length) length = mp + 1;
+                            float nl = recPrev0 + (wl - recPrev0) * f, nr = recPrev1 + (wr - recPrev1) * f;
+                            if (mp < length) { bl[mp] = bl[mp] * keep + nl; br[mp] = br[mp] * keep + nr; }
+                            else { bl[mp] = nl; br[mp] = nr; length = mp + 1; }
                         }
                     }
                 } else if (p1 < p0) {
                     for (int mp = int(std::ceil(p0)) - 1; double(mp) >= p1 && mp >= 0; --mp) {
                         if (mp < length) {
                             float f = float((p0 - double(mp)) / (p0 - p1));
-                            bl[mp] = recPrev0 + (wl - recPrev0) * f;
-                            br[mp] = recPrev1 + (wr - recPrev1) * f;
+                            bl[mp] = bl[mp] * keep + recPrev0 + (wl - recPrev0) * f;
+                            br[mp] = br[mp] * keep + recPrev1 + (wr - recPrev1) * f;
                         }
                     }
                 }
                 recPrev0 = wl; recPrev1 = wr;
-                pos = std::max(p1, 0.0);
-                if (monitor) { tl = xl; tr = xr; }
-            } else if (length > 0) {
+                if (loopMode) { double p = std::fmod(p1, double(span)); if (p < 0) p += double(span); pos = p; }
+                else pos = std::max(p1, 0.0);
+                if (monitor) { tl += xl; tr += xr; }
+            } else if (span > 0) {
                 if (av > 1e-5) {
-                    read(pos, std::min(std::max(std::abs(ve), 1.0), 4.0), loop, heldL, heldR);
+                    read(pos, std::min(std::max(std::abs(ve), 1.0), 4.0), loop, span, length, heldL, heldR);
                     pos += ve;
-                    double len = double(length);
+                    double len = double(span);
                     if (pos >= len) { if (loop) pos -= len; else { pos = len - 1; playing = false; motorV = 0; v = 0; } }
                     else if (pos < 0) { if (loop) pos += len; else { pos = 0; playing = false; motorV = 0; v = 0; } }
                 }
                 tl = heldL; tr = heldR;
+            }
+            // clocked: nudge the loop toward where the clock says it is (slowly, so wow and flutter stay);
+            // a jump (the clock restarting) puts it straight there
+            if (lockable && playing && std::abs(motorV - speedK) < 1e-4) {
+                double L = double(span), want = clockPos(ctx.beat[i]);
+                double err = want - pos;
+                if (err > L / 2) err -= L; else if (err < -L / 2) err += L;
+                if (std::abs(err) > std::max(L / 8, 0.25 * sr)) pos = want;
+                else pos += std::min(std::max(err * 2e-5, -0.005), 0.005);
+                if (pos >= L) pos -= L; else if (pos < 0) pos += L;
             }
 
             // saturation: the highs pushed up into it and brought back down after, so they squash first
@@ -262,7 +312,9 @@ public:
         if (recording) ++version;
         peak = std::max(pk, peak * 0.8f);
         readouts[TapeLayout::posSlot] = float(pos / sr);
-        readouts[TapeLayout::lengthSlot] = float(double(length) / sr);
+        readouts[TapeLayout::lengthSlot] = float(double(span) / sr);
+        readouts[TapeLayout::loopSlot] = loopMode ? 1.0f : 0.0f;
+        readouts[TapeLayout::beatsSlot] = loopMode ? float(beats) : 0.0f;
         readouts[TapeLayout::speedSlot] = float(v);
         readouts[TapeLayout::stateSlot] = recording ? 2.0f : (playing ? 1.0f : 0.0f);
         readouts[TapeLayout::levelSlot] = peak;

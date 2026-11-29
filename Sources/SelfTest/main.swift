@@ -183,6 +183,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--tape-png"), i + 1 < CommandLi
     let outs = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); outs[0] = .allocate(capacity: 64)
     for _ in 0..<(Int(sr * 12) / 64) { h.process(frames: 64, inputs: ins, inputCount: 1, outputs: outs, outputCount: 1) }
     MainActor.assumeIsolated { TapePreview.png(n, width: 300, height: 150, to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
+    // and the tape loop
+    n.base[17] = 1; n.base[18] = 3
+    for _ in 0..<(Int(sr * 1.3) / 64) { h.process(frames: 64, inputs: ins, inputCount: 1, outputs: outs, outputCount: 1) }
+    MainActor.assumeIsolated { TapePreview.png(n, width: 300, height: 150, to: URL(fileURLWithPath: CommandLine.arguments[i + 1].replacingOccurrences(of: ".png", with: "-loop.png"))) }
     exit(0)
 }
 if CommandLine.arguments.contains("--arrange") {
@@ -658,6 +662,35 @@ let halfTape = withExtendedLifetime(tHalfRec.node) { (tHalfRec.node as! SampleBu
 let halfRecHz = halfTape.count > 20000 ? zeroCrossFreq(Array(halfTape[2000..<(halfTape.count - 2000)])) : 0
 check(abs(halfRecHz - 880) < 4 && abs(Double(halfTape.count) / sr - 0.5) < 0.03,
       "recorded at half speed: half as much tape, an octave up at normal speed (\(Int(halfRecHz)) Hz)")
+
+print("Tape loop")
+// a free 1 s loop: record 1.5 s of a tone (it goes round once and a half), stop recording, it keeps playing the loop
+let tLoop = runModule("tape", params: tapeClean.merging(["mode": 1, "sync": 0, "ltime": 1]) { $1 }, input: sine(440, 4, 0.25), every: { b, n in
+    if b == 10 { n.base[0] = 1 }                       // REC
+    if b == 10 + 1125 { n.base[0] = 1 }                // REC again after 1.5 s: recording stops, the loop plays on
+})
+let loopLen = withExtendedLifetime(tLoop.node) { tLoop.node.readouts[1] }
+let loopHz = zeroCrossFreq(Array(tLoop.outs[0][Int(sr * 2.2)..<Int(sr * 2.9)]))
+check(abs(loopLen - 1) < 0.01 && abs(loopHz - 440) < 4 && rms(tLoop.outs[0][Int(sr * 2.2)..<Int(sr * 2.9)]) > 0.1,
+      "a 1 s tape loop records round and round, then plays it back (\(String(format: "%.2f", loopLen)) s, \(Int(loopHz)) Hz)")
+// clocked: a 1-bar loop at 120 BPM stays where the clock says, with wow on and after the motor winds up
+func lockError(_ speed: Float) -> Double {
+    var worst = 0.0
+    let r = runModule("tape", params: tapeClean.merging(["mode": 1, "sync": 3, "speed": speed, "wow": 0.6, "flutter": 0.5, "motor": 0.4]) { $1 },
+                      input: [Float](repeating: 0, count: Int(sr * 12)), setup: { n in n.base[1] = 1 }, every: { b, n in
+        guard b > 750 * 6 else { return }                         // from 6 s on
+        let t = Double(b) * Double(kMaxBlock) / sr               // seconds = the clock's beats / 2
+        let loop = 2.0                                            // 1 bar at 120 BPM
+        var want = (t * 2 * Double(speed) / 4).truncatingRemainder(dividingBy: 1); if want < 0 { want += 1 }
+        var e = Double(n.readouts[0]) - want * loop
+        if e > loop / 2 { e -= loop } else if e < -loop / 2 { e += loop }
+        worst = max(worst, abs(e))
+    })
+    return withExtendedLifetime(r.node) { worst }
+}
+let lock1 = lockError(1), lockHalf = lockError(0.5), lockRev = lockError(-1)
+check(lock1 < 0.02 && lockHalf < 0.02 && lockRev < 0.02,
+      "a clocked 1-bar loop keeps in time at 1×, ½× and backwards (worst \(String(format: "%.1f / %.1f / %.1f", lock1 * 1000, lockHalf * 1000, lockRev * 1000)) ms)")
 
 print("Sampler PLAY synced to the clock")
 // a 2.4 s loop (not a whole number of beats at 120 BPM) should be stretched to 4 beats = 2.0 s

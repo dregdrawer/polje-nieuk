@@ -1356,6 +1356,60 @@
           "min" : 0,
           "name" : "monitor rec",
           "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "mode",
+          "kind" : "choice",
+          "max" : 1,
+          "min" : 0,
+          "name" : "mode",
+          "options" : [
+            "reels",
+            "tape loop"
+          ],
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 3,
+          "key" : "sync",
+          "kind" : "choice",
+          "max" : 7,
+          "min" : 0,
+          "name" : "loop length",
+          "options" : [
+            "free",
+            "1 beat",
+            "2 beats",
+            "1 bar",
+            "2 bars",
+            "4 bars",
+            "8 bars",
+            "16 bars"
+          ],
+          "unit" : ""
+        },
+        {
+          "curve" : "exponential",
+          "def" : 4,
+          "key" : "ltime",
+          "kind" : "continuous",
+          "max" : 30,
+          "min" : 0.10000000149011612,
+          "name" : "loop time",
+          "unit" : "s"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "keep",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "overdub",
+          "unit" : "%"
         }
       ],
       "polyOutputs" : [
