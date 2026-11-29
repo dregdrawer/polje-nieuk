@@ -144,6 +144,8 @@ namespace BoxLayout {
     inline bool rowOutlets(const std::string& kind) { return kind == "div"; }
     inline int outletParam(const std::string& kind, int i) { return kind == "div" ? 3 + i : -1; }
     int portRows(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw);
+    /// tape: port i's height down the deck (from the display's top), inlets on the left, outlets on the right
+    inline float tapePortY(int i) { return 14 + float(i) * 18; }
     bool sideDisplay(const std::string& kind);
     float bodyHeight(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw);
     float portsHeight(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw);

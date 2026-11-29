@@ -29,7 +29,6 @@ Pt tangent(Pt p, Pt c, float r) {
     return a.y > b.y ? a : b;
 }
 
-const juce::Colour brown { 0xff6b452b }, brownEdge { 0xff8c5e3d };
 
 void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
     float w = size.x, h = size.y;
@@ -41,9 +40,9 @@ void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
     double dt = s.t == 0 ? 0 : std::min(now - s.t, 0.1);
     s.t = now;
 
-    float R = std::max(std::min(h * 0.40f, w * 0.19f), 8.0f), hub = R * 0.27f, full = R * 0.93f;
+    float R = std::max(std::min(h * 0.38f, w * 0.17f), 8.0f), hub = R * 0.27f, full = R * 0.93f;
     float cy = h * 0.42f;
-    Pt c1 { w * 0.27f, cy }, c2 { w * 0.73f, cy };
+    Pt c1 { w * 0.28f, cy }, c2 { w * 0.72f, cy };
     double reel = std::max(len * 1.15, 60.0);
     double f = std::clamp(pos / reel, 0.0, 1.0);
     float r1 = float(std::sqrt(double(hub * hub) + (1 - f) * double(full * full - hub * hub)));
@@ -58,19 +57,19 @@ void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
     tape.startNewSubPath(tangent(guide, c1, r1));
     tape.lineTo(guide); tape.lineTo(head); tape.lineTo(cap);
     tape.lineTo(tangent(cap, c2, r2));
-    g.stroke(tape, brownEdge, 1.6f);
+    g.stroke(tape, Theme::dim(), 1.6f);
 
     struct Reel { Pt c; float rp; double ang; };
     for (auto& [c, rp, ang] : { Reel { c1, r1, s.a }, Reel { c2, r2, s.b } }) {
         double a = -ang;                                  // forward: both reels turn anticlockwise
         g.fillEllipse(circle(c, R), Theme::row());
-        g.fillEllipse(circle(c, rp), brown);
-        g.strokeEllipse(circle(c, rp - 0.5f), brownEdge, 1);
+        g.fillEllipse(circle(c, rp), Theme::fill());
+        g.strokeEllipse(circle(c, rp - 0.5f), Theme::dim(), 1);
         g.strokeEllipse(circle(c, R), Theme::border(), 1.2f);
         for (int k = 0; k < 3; ++k) {
             double t = a + double(k) * 2 * juce::MathConstants<double>::pi / 3;
             Pt wc { c.x + R * 0.6f * float(std::cos(t)), c.y + R * 0.6f * float(std::sin(t)) };
-            g.strokeEllipse(circle(wc, R * 0.25f), Theme::border().withMultipliedAlpha(0.9f), 1);
+            g.strokeEllipse(circle(wc, R * 0.25f), Theme::dim().withMultipliedAlpha(0.85f), 1);
         }
         g.fillEllipse(circle(c, hub), Theme::box());
         g.strokeEllipse(circle(c, hub), Theme::dim(), 1);
@@ -90,7 +89,7 @@ void drawDeck(GC& g, Pt size, DSPNode* d, const juce::String& id) {
     g.line(roller, { roller.x + 4 * float(std::cos(s.c)), roller.y + 4 * float(std::sin(s.c)) }, Theme::dim(), 1);
 
     // VU needle between the reels
-    float vr = std::max(std::min((w * 0.46f - 2 * R) / 2 - 4, R * 0.45f), 7.0f);
+    float vr = std::max(std::min((c2.x - c1.x - 2 * R) / 2 - 2, R * 0.45f), 7.0f);
     Pt vc { w * 0.5f, cy + vr * 0.4f };
     double db = 20 * std::log10(std::max(s.vu, 1e-4));
     double frac = std::clamp((db + 30) / 33, 0.0, 1.0);
@@ -143,7 +142,12 @@ public:
                 float v = d->readouts[TapeLayout::speedSlot], lv = d->readouts[TapeLayout::levelSlot], st = d->readouts[TapeLayout::stateSlot];
                 if (std::abs(v) > 0.0002f || lv > 0.0005f || st > 1.5f) return int64_t(nowSeconds() * 240);
                 return LiveSig::q(d->readouts[TapeLayout::posSlot], 20) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7 + int64_t(st) * 131;
-            }, [d, nid](GC& g, Pt size) { drawDeck(g, size, d, nid); }, 1, true),
+            }, [d, nid, this](GC& g, Pt size) {
+                drawDeck(g, size, d, nid);
+                // the ports down the sides (2 points: the deck starts that far into the display)
+                for (size_t i = 0; i < spec.inputs.size(); ++i) g.textLeft(spec.inputs[i], { 0, BoxLayout::tapePortY(int(i)) - 2 }, 8, Theme::dim());
+                for (size_t i = 0; i < spec.outputs.size(); ++i) g.textRight(spec.outputs[i], { size.x, BoxLayout::tapePortY(int(i)) - 2 }, 8, Theme::dim());
+            }, 1, true),
             part("tapebar", strip(r), [d] {
                 return LiveSig::q(d->readouts[TapeLayout::posSlot], 200) + LiveSig::q(d->readouts[TapeLayout::lengthSlot], 20) * 7;
             }, [d](GC& g, Pt size) { drawStrip(g, size, d, label); })

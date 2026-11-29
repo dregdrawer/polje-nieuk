@@ -438,6 +438,7 @@ int portRows(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) 
     auto p = ports(n, s, hw);
     if (hasLaneOutlets(n.kind)) return std::max(int(p.ins.size()), 2);     // the pad / voice outlets sit beside the drum roll's rows
     if (n.kind == "arrange") return 3;                                       // mix L / R, multi; the tracks' ports sit by their lanes
+    if (n.kind == "tape") return 0;                                          // its ports sit down the deck's sides
     if (n.kind == "slider" || n.kind == "knob") return int(p.outs.size()) + 1; // the controls' outlets, then multi
     return rowOutlets(n.kind) ? int(p.ins.size()) : int(std::max(p.ins.size(), p.outs.size()));
 }
@@ -468,6 +469,7 @@ float height(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) 
 Pt inlet(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int i) {
     float y = header + 3 + float(i) * portRow + portRow / 2;
     if (n.kind == "arrange" && !n.collapsed) y = arrangePortY(n, s, hw, i / 2, i % 2 == 1);
+    if (n.kind == "tape" && !n.collapsed) y = header + tapePortY(i);
     if (n.collapsed) {
         auto l = collapsedLeft(n, s);
         auto it = std::find(l.begin(), l.end(), i);
@@ -477,6 +479,7 @@ Pt inlet(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int 
 }
 Pt outlet(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int i) {
     float y = header + 3 + float(i) * portRow + portRow / 2;
+    if (n.kind == "tape" && !n.collapsed) y = header + tapePortY(i);
     if (!n.collapsed) { int pi = outletParam(n.kind, i); if (pi >= 0) if (auto ry = paramRowY(n, s, hw, pi)) y = *ry; }
     if (!n.collapsed && hasLaneOutlets(n.kind) && i >= 2)    // rack: pad k's outlet is level with its row in the drum roll
         y = header + portsHeight(n, s, hw) + 4 + (float(i - 2) + 0.5f) * padLaneHeight(n);

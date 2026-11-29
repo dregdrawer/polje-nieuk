@@ -24,7 +24,16 @@ final class TapeDisplay: NativeDisplay {
             // moving (or the needle still falling, or the REC light blinking): every frame; still: one picture
             if abs(v) > 0.0002 || lv > 0.0005 || st > 1.5 { return Int(CACurrentMediaTime() * 240) }
             return LiveSig.q(d.readouts[TapeLayout.posSlot], 20) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7 &+ Int(st) &* 131
-        }) { g, size in TapeDisplay.drawDeck(g, size, d, nid) }
+        }) { [spec] g, size in
+            TapeDisplay.drawDeck(g, size, d, nid)
+            // the ports down the sides (2 points: the deck starts that far into the display)
+            for (i, name) in spec.inputs.enumerated() {
+                g.draw(LiveText(name, size: 8, color: Theme.dim), at: CGPoint(x: 0, y: BoxLayout.tapePortY(i) - 2), anchor: .leading)
+            }
+            for (i, name) in spec.outputs.enumerated() {
+                g.draw(LiveText(name, size: 8, color: Theme.dim), at: CGPoint(x: size.width, y: BoxLayout.tapePortY(i) - 2), anchor: .trailing)
+            }
+        }
         let bar = part("tapebar", strip(r), signature: {
             LiveSig.q(d.readouts[TapeLayout.posSlot], 200) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7
         }) { g, size in TapeDisplay.drawStrip(g, size, d) }
@@ -35,8 +44,6 @@ final class TapeDisplay: NativeDisplay {
         let t = max(s, 0)
         return String(format: "%d:%04.1f", Int(t / 60), t.truncatingRemainder(dividingBy: 60))
     }
-    private static let brown = Color(red: 0.42, green: 0.27, blue: 0.17)
-    private static let brownEdge = Color(red: 0.55, green: 0.37, blue: 0.24)
 
     private static func circle(_ c: CGPoint, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
 
@@ -59,10 +66,10 @@ final class TapeDisplay: NativeDisplay {
         let dt = s.t == 0 ? 0 : min(now - s.t, 0.1)
         s.t = now
 
-        let R = max(min(h * 0.40, w * 0.19), 8)
+        let R = max(min(h * 0.38, w * 0.17), 8)
         let hub = R * 0.27, full = R * 0.93
         let cy = h * 0.42
-        let c1 = CGPoint(x: w * 0.27, y: cy), c2 = CGPoint(x: w * 0.73, y: cy)
+        let c1 = CGPoint(x: w * 0.28, y: cy), c2 = CGPoint(x: w * 0.72, y: cy)
         // how much tape is on each reel: the whole reel holds a bit more than what's on it (at least a minute)
         let reel = max(len * 1.15, 60)
         let f = min(max(pos / reel, 0), 1)
@@ -81,19 +88,19 @@ final class TapeDisplay: NativeDisplay {
         tape.move(to: tangent(from: guide, c1, r1))
         tape.addLine(to: guide); tape.addLine(to: head); tape.addLine(to: cap)
         tape.addLine(to: tangent(from: cap, c2, r2))
-        g.stroke(tape, with: .color(brownEdge), lineWidth: 1.6)
+        g.stroke(tape, with: .color(Theme.dim), lineWidth: 1.6)
 
         for (c, rp, ang) in [(c1, r1, s.a), (c2, r2, s.b)] {
             let a = -ang                                    // forward: both reels turn anticlockwise
             g.fill(circle(c, R), with: .color(Theme.row))
-            g.fill(circle(c, rp), with: .color(brown))
-            g.stroke(circle(c, rp - 0.5), with: .color(brownEdge), lineWidth: 1)
+            g.fill(circle(c, rp), with: .color(Theme.fill))
+            g.stroke(circle(c, rp - 0.5), with: .color(Theme.dim), lineWidth: 1)
             g.stroke(circle(c, R), with: .color(Theme.border), lineWidth: 1.2)
             // the flange's three windows, turning
             for k in 0..<3 {
                 let t = a + Double(k) * 2 * .pi / 3
                 let wc = CGPoint(x: c.x + R * 0.6 * CGFloat(cos(t)), y: c.y + R * 0.6 * CGFloat(sin(t)))
-                g.stroke(circle(wc, R * 0.25), with: .color(Theme.border.opacity(0.9)), lineWidth: 1)
+                g.stroke(circle(wc, R * 0.25), with: .color(Theme.dim.opacity(0.85)), lineWidth: 1)
             }
             g.fill(circle(c, hub), with: .color(Theme.box))
             g.stroke(circle(c, hub), with: .color(Theme.dim), lineWidth: 1)
@@ -118,7 +125,7 @@ final class TapeDisplay: NativeDisplay {
         g.stroke(mark, with: .color(Theme.dim), lineWidth: 1)
 
         // VU needle between the reels
-        let vr = max(min((w * 0.46 - 2 * R) / 2 - 4, R * 0.45), 7), vc = CGPoint(x: w * 0.5, y: cy + vr * 0.4)
+        let vr = max(min((c2.x - c1.x - 2 * R) / 2 - 2, R * 0.45), 7), vc = CGPoint(x: w * 0.5, y: cy + vr * 0.4)
         let db = 20 * log10(max(s.vu, 1e-4))
         let frac = min(max((db + 30) / 33, 0), 1)          // −30 … +3 dB
         let a0 = Double.pi * 1.2, a1 = Double.pi * 1.8

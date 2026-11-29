@@ -365,6 +365,7 @@ enum BoxLayout {
         let p = ports(node, spec, hw)
         if hasLaneOutlets(node.kind) { return max(p.ins.count, 2) }      // the pad / voice outlets sit beside the drum roll's rows
         if node.kind == "arrange" { return 3 }
+        if node.kind == "tape" { return 0 }                  // its ports sit down the deck's sides
         if node.kind == "slider" || node.kind == "knob" { return p.outs.count + 1 }   // the controls' outlets, then multi                            // mix L / R, multi; the tracks' ports sit by their lanes
         return rowOutlets(node.kind) ? p.ins.count : max(p.ins.count, p.outs.count)
     }
@@ -397,8 +398,12 @@ enum BoxLayout {
             + (rows > 0 ? CGFloat(rows) * row + 4 : 0) + 4
     }
 
+    /// tape: port i's height down the deck (from the display's top), inlets on the left, outlets on the right.
+    static func tapePortY(_ i: Int) -> CGFloat { 14 + CGFloat(i) * 18 }
+
     static func inlet(_ node: PatchNode, _ spec: ModuleSpec, _ hw: HardwareCounts, _ i: Int) -> CGPoint {
         var y = header + 3 + CGFloat(i) * portRow + portRow / 2
+        if node.kind == "tape" && !node.collapsed { y = header + tapePortY(i) }
         if node.kind == "arrange" && !node.collapsed { y = arrangePortY(node, spec, hw, lane: i / 2, second: i % 2 == 1) }
         if node.collapsed {
             y = collapsedLeft(node, spec).firstIndex(of: i).map(collapsedY) ?? header / 2
@@ -408,6 +413,7 @@ enum BoxLayout {
 
     static func outlet(_ node: PatchNode, _ spec: ModuleSpec, _ hw: HardwareCounts, _ i: Int) -> CGPoint {
         var y = header + 3 + CGFloat(i) * portRow + portRow / 2
+        if node.kind == "tape" && !node.collapsed { y = header + tapePortY(i) }
         if !node.collapsed, let pi = outletParam(node.kind, i), let ry = paramRowY(node, spec, hw, pi) { y = ry }
         if !node.collapsed && hasLaneOutlets(node.kind) && i >= 2 {
             // samplerack / drumsynth: pad (voice) k's outlet is level with its row in the drum roll
