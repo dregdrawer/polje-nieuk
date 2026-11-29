@@ -99,6 +99,7 @@ struct PortUsage { std::set<int> ins, outs; };
 
 namespace MixerLayout {
     constexpr int maxChannels = 16, masterIndex = 1 + 2 * maxChannels, showPansIndex = masterIndex + 1, channelMeterBase = 8;
+    constexpr int muteBase = showPansIndex + 1, soloBase = muteBase + maxChannels;     // smix: M / S per channel
     inline int channels(float v) { static const int c[] = { 2, 4, 8, 16 }; return c[clampIndex(v, 4)]; }
 }
 namespace ControlsLayout {

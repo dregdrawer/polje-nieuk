@@ -17,6 +17,8 @@ struct BoxGeo {
     std::optional<Rect> display() const;
     float paramsTop() const;
     std::vector<std::pair<int, Rect>> triggers() const;
+    /// smix: each channel's M (mute) and S (solo) buttons on its R row (param index, rect)
+    std::vector<std::pair<int, Rect>> mixButtons() const;
     std::vector<std::pair<int, Rect>> rows() const;
     std::optional<Rect> grip() const;
     struct Port { int port; bool output; Pt center; float size; };

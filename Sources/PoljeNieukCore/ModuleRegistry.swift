@@ -554,7 +554,7 @@ public enum ModuleRegistry {
                    summary: "Stereo mixer: 2–16 stereo channels (an L and an R inlet each, one level, balance) — arrange's multi outlet patches every track into it",
                    aliases: ["stereo mixer", "mixer", "stems", "tracks", "sum", "bus"],
                    inputs: (1...MixerLayout.maxChannels).flatMap { ["\($0) L", "\($0) R"] }, outputs: ["L", "R"],
-                   params: MixerLayout.params(),
+                   params: StereoMixLayout.params(),
                    factory: { StereoMixerNode(spec: $0, sampleRate: $1) }),
         ModuleSpec(kind: "slider", name: "slider", category: "Modulation",
                    summary: "1–8 faders, each a CV outlet — patch them into anything for live playing",

@@ -60,6 +60,8 @@ public:
         dcL.set(c); dcR.set(c);
     }
     std::atomic<double> seekRequest { -1 };
+    std::atomic<int> handMode { 0 }, scrubSerial { 0 };
+    std::atomic<double> scrubSpeed { 0 };
 
     float noise() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng) / 2147483648.0f - 1; }
 
@@ -106,7 +108,14 @@ public:
         bool hasCV = isConnected(con, 2);
         // clocked loops: at ½×, 1×, 2× … (either way) the loop is held in time with the clock
         double l2 = std::log2(std::max(std::abs(speedK), 1e-6));
-        bool lockable = loopMode && beats > 0 && ctx.running && !hasCV && std::abs(speedK) >= 0.24 && std::abs(l2 - std::round(l2)) < 0.01;
+        int hand = handMode.load();
+        if (hand == 2) {
+            int serial = scrubSerial.load();
+            if (serial != lastSerial) { lastSerial = serial; scrubTarget = std::min(std::max(scrubSpeed.load(), -4.0), 4.0); sinceScrub = 0; }
+            else { sinceScrub += frames; if (double(sinceScrub) > 0.06 * sr) scrubTarget = 0; }
+        }
+        double brake = 1 / (0.6 * sr), scrubC = 1 - std::exp(-1 / (0.03 * sr));
+        bool lockable = hand == 0 && loopMode && beats > 0 && ctx.running && !hasCV && std::abs(speedK) >= 0.24 && std::abs(l2 - std::round(l2)) < 0.01;
         auto clockPos = [&](double b) { double ph = std::fmod(b * speedK / beats, 1.0); if (ph < 0) ph += 1; return ph * double(span); };
         auto startPlaying = [&] {
             if (!loopMode) { if (length > 0) { if (!playing && pos >= double(length) - 1) pos = 0; playing = true; } return; }
@@ -148,8 +157,8 @@ public:
         bumpL.set(cb); bumpR.set(cb);
         auto cl = TapeBiquad::highpass(std::min(std::max(bumpF * 0.45, 3.0), nyq), 0.7071, sr);
         cutL.set(cl); cutR.set(cl);
-        double wobble = 1 - age * 0.35 * (0.5 + 0.5 * std::sin(ph4));
-        double hfF = std::min(std::max((4000 + 18000 * std::pow(quality, 1.5)) * k * wobble, 20.0), nyq);
+        double wobble = 1 - age * 0.6 * (0.5 + 0.5 * std::sin(ph4));
+        double hfF = std::min(std::max((4000 + 18000 * std::pow(quality, 1.5)) * k * wobble * (1 - 0.55 * age), 20.0), nyq);
         auto ch = TapeBiquad::lowpass(hfF, 0.6, sr);
         hfL.set(ch); hfR.set(ch);
         float poleC = float(1 - std::exp(-2 * pi * hfF * 1.4 / sr));
@@ -158,13 +167,15 @@ public:
         float g = 1 + drive * 8 * float(1 + (1 - quality) * 0.8), makeup = (1 + drive * 0.8f) / g;
         const float emph = 1;
         float hissAmp = hiss * 0.012f * float(0.4 + 1.2 * (1 - quality));
-        double wowD = (wow + (1 - quality) * 0.12) * 0.012, flD = (flutter + (1 - quality) * 0.15) * 0.003;
+        // gentle at the bottom of each knob, drastic at the top: wow up to ±8 %, flutter ±1.5 %
+        double wowD = 0.002 * (1 - quality) + 0.008 * wow + 0.07 * wow * wow;
+        double flD = 0.0005 * (1 - quality) + 0.003 * flutter + 0.012 * flutter * flutter;
         float width = float(0.65 + 0.35 * quality);
         double rate = motor > 0.005 ? 1 / (motor * sr) : 10.0;
         double smooth = 1 - std::exp(-1 / (0.01 * sr));
         double wN = 2 * pi * 1.5 / sr, fN = 2 * pi * 30 / sr;
         double wNorm = 1 / std::sqrt(wN / 2) * 0.9, fNorm = 1 / std::sqrt(fN / 2) * 0.6;
-        double dropRate = age * age * 3 / sr;
+        double dropRate = age * age * 12 / sr;
         float pk = 0;
         float* bl = bufL.get(); float* br = bufR.get();
 
@@ -182,7 +193,9 @@ public:
             // the motor
             double tgt = playing ? speedK : 0;
             if (hasCV) tgt *= double(std::exp2(std::min(std::max(cv[i], -0.5f), 0.5f) * 10));
-            motorV += std::min(std::max(tgt - motorV, -rate), rate);
+            if (hand == 1) motorV += std::min(std::max(-motorV, -brake), brake);           // a hand holding the reel
+            else if (hand == 2) motorV += (scrubTarget - motorV) * scrubC;                 // the tape follows the hand
+            else motorV += std::min(std::max(tgt - motorV, -rate), rate);
             v += (motorV - v) * smooth;
             double av = std::abs(v);
             // wow and flutter: rates turn with the capstan, so they slow down with the tape
@@ -287,9 +300,9 @@ public:
             if (age > 0) {
                 if (dropLen <= 0) {
                     if (double(noise() * 0.5f + 0.5f) < dropRate * av) {
-                        dropLen = (0.015 + 0.055 * double(noise() * 0.5f + 0.5f)) * sr / std::max(av, 0.1);
+                        dropLen = (0.015 + 0.105 * double(noise() * 0.5f + 0.5f)) * sr / std::max(av, 0.1);
                         dropT = 0;
-                        dropDepth = 0.25f + 0.6f * (noise() * 0.5f + 0.5f);
+                        dropDepth = 0.4f + 0.6f * (noise() * 0.5f + 0.5f);
                     }
                 } else {
                     float s = float(std::sin(pi * dropT / dropLen));
@@ -298,7 +311,7 @@ public:
                     dropT += 1;
                     if (dropT >= dropLen) dropLen = 0;
                 }
-                float lv = float(1 - age * 0.16 * (0.5 + 0.5 * std::sin(ph4 * 0.77 + 1.3)));
+                float lv = float(1 - age * 0.4 * (0.5 + 0.5 * std::sin(ph4 * 0.77 + 1.3)));
                 yl *= lv; yr *= lv;
             }
             // a lo-fi tape is narrower; the electronics block DC
@@ -355,6 +368,8 @@ private:
     float preL = 0, preR = 0, deL = 0, deR = 0, pole0 = 0, pole1 = 0;
     TapeBiquad bumpL, bumpR, cutL, cutR, hfL, hfR, dcL, dcR;
     double dropT = 0, dropLen = 0; float dropDepth = 0;
+    int lastSerial = 0, sinceScrub = 0;
+    double scrubTarget = 0;
     float peak = 0;
 };
 
@@ -363,6 +378,13 @@ private:
 bool tapeSeek(DSPNode* n, double seconds) {
     if (auto* t = dynamic_cast<TapeNode*>(n)) { t->seekRequest = seconds; return true; }
     return false;
+}
+
+void tapeHand(DSPNode* n, int mode, double speed) {
+    if (auto* t = dynamic_cast<TapeNode*>(n)) {
+        if (mode == 2) { t->scrubSpeed = speed; t->scrubSerial++; }
+        t->handMode = mode;
+    }
 }
 
 Factory factoryTape(const std::string& k) {

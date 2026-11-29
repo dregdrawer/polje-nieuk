@@ -64,7 +64,7 @@ public:
     };
 
 private:
-    enum class Region { port, button, title, grab, trigger, row, display, grip, text, group, groupName, nothing };
+    enum class Region { port, button, title, grab, trigger, row, display, grip, text, group, groupName, toggle, nothing };
     struct Hit { Region region = Region::nothing; int index = -1; bool output = false; BoxGeo::Button button = BoxGeo::collapse; };
     struct Press {
         Item* item; Hit hit; Pt startScreen; PointerInfo info;

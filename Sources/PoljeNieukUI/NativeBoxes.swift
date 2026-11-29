@@ -146,6 +146,20 @@ struct LivePart {
 
     private var paramsTop: CGFloat { BoxLayout.header + BoxLayout.bodyHeight(node, spec, hw) + 2 }
 
+    /// smix: each channel's M (mute) and S (solo) buttons, on its R row (param index, rect).
+    var mixButtons: [(Int, CGRect)] {
+        guard spec.kind == "smix", !node.collapsed else { return [] }
+        let p = BoxLayout.ports(node, spec, hw)
+        var out: [(Int, CGRect)] = []
+        for k in 0..<MixerLayout.channels(node.params["chans"] ?? 1) where 2 * k + 1 < p.ins.count {
+            let y = BoxLayout.header + 3 + CGFloat(2 * k + 1) * BoxLayout.portRow + BoxLayout.portRow / 2
+            let x = 10 + textWidth(p.ins[2 * k + 1], size: 9) + 8
+            out.append((StereoMixLayout.muteBase + k, CGRect(x: x, y: y - 6, width: 15, height: 12)))
+            out.append((StereoMixLayout.soloBase + k, CGRect(x: x + 18, y: y - 6, width: 15, height: 12)))
+        }
+        return out
+    }
+
     /// Trigger buttons (one row above the parameters).
     var triggers: [(Int, CGRect)] {
         guard !node.collapsed else { return [] }
@@ -312,6 +326,12 @@ struct LivePart {
         if node.kind == "slider" || node.kind == "knob" {
             let y = BoxLayout.outlet(node, geo.spec, geo.hw, ControlsLayout.multiOutlet).y - node.y
             g.draw(LiveText("multi", size: 9, color: Theme.dim), at: CGPoint(x: geo.w - 10, y: y), anchor: .trailing)
+        }
+        for (i, q) in geo.mixButtons {
+            let on = (node.params[geo.spec.params[i].key] ?? 0) > 0.5, solo = i >= StereoMixLayout.soloBase
+            g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(on ? (solo ? Theme.meterYellow : Theme.text) : Theme.row))
+            if !on { g.stroke(Path(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2), with: .color(Theme.border), lineWidth: 1) }
+            g.draw(LiveText(solo ? "S" : "M", size: 8, color: on ? (solo ? .black : Theme.box) : Theme.dim, bold: true), at: CGPoint(x: q.midX, y: q.midY))
         }
         for r in 0..<rows {
             let y = BoxLayout.header + 3 + CGFloat(r) * BoxLayout.portRow + BoxLayout.portRow / 2

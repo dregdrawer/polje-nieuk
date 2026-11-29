@@ -161,16 +161,28 @@ public:
         std::fill(oL, oL + frames, 0.0f); std::fill(oR, oR + frames, 0.0f);
         int n = choices[clampIndex(params[0], 4)];
         float master = params[33];
+        constexpr int muteBase = 35, soloBase = 51;       // after chans, 16 × level / pan, master, show pans
         for (int k = n; k < 16; ++k) readouts[size_t(8 + k)] = 0;
+        bool anySolo = false;
+        for (int k = 0; k < n; ++k) if (params[size_t(soloBase + k)] > 0.5f) anySolo = true;
+        float fade = float(1 - std::exp(-1 / (0.005 * sampleRate)));
         for (int k = 0; k < n; ++k) {
             bool hasL = isConnected(con, 2 * k), hasR = isConnected(con, 2 * k + 1);
-            if (!hasL && !hasR) { readouts[size_t(8 + k)] = 0; continue; }
+            float on = params[size_t(muteBase + k)] > 0.5f || (anySolo && params[size_t(soloBase + k)] <= 0.5f) ? 0.0f : 1.0f;
+            if (!hasL && !hasR) { open[size_t(k)] = on; readouts[size_t(8 + k)] = 0; continue; }
+            if (on == 0 && open[size_t(k)] < 1e-4f) { open[size_t(k)] = 0; readouts[size_t(8 + k)] = ch[size_t(k)].update(0.0f, frames, sampleRate); continue; }
             float g = params[size_t(1 + 2 * k)] * master;
             float bal = std::clamp(params[size_t(2 + 2 * k)], -1.0f, 1.0f);
             float gl = g * std::min(1.0f, 1 - bal), gr = g * std::min(1.0f, 1 + bal), pk = 0;
             const float* sL = hasL ? in[2 * k] : in[2 * k + 1];
             const float* sR = hasR ? in[2 * k + 1] : in[2 * k];
-            for (int i = 0; i < frames; ++i) { oL[i] += sL[i] * gl; oR[i] += sR[i] * gr; pk = std::max({ pk, std::abs(sL[i]), std::abs(sR[i]) }); }
+            float o = open[size_t(k)];
+            for (int i = 0; i < frames; ++i) {
+                o += (on - o) * fade;
+                oL[i] += sL[i] * gl * o; oR[i] += sR[i] * gr * o;
+                pk = std::max({ pk, std::abs(sL[i]) * o, std::abs(sR[i]) * o });
+            }
+            open[size_t(k)] = o;
             readouts[size_t(8 + k)] = ch[size_t(k)].update(pk * std::abs(g), frames, sampleRate);
         }
         readouts[0] = mL.update(oL, frames, sampleRate);
@@ -178,6 +190,7 @@ public:
     }
 private:
     PeakMeter mL, mR; std::array<PeakMeter, 16> ch {};
+    std::array<float, 16> open { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // mute / solo, faded (5 ms)
 };
 
 class LFONode : public DSPNode {

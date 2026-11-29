@@ -43,6 +43,20 @@ std::optional<Rect> BoxGeo::display() const {
 
 float BoxGeo::paramsTop() const { return BoxLayout::header + BoxLayout::bodyHeight(*node, *spec, hw) + 2; }
 
+std::vector<std::pair<int, Rect>> BoxGeo::mixButtons() const {
+    if (spec->kind != "smix" || node->collapsed) return {};
+    auto p = BoxLayout::ports(*node, *spec, hw);
+    std::vector<std::pair<int, Rect>> out;
+    int n = MixerLayout::channels(BoxLayout::param(*node, "chans", 1));
+    for (int k = 0; k < n && 2 * k + 1 < int(p.ins.size()); ++k) {
+        float y = BoxLayout::header + 3 + float(2 * k + 1) * BoxLayout::portRow + BoxLayout::portRow / 2;
+        float x = 10 + textWidth(p.ins[size_t(2 * k + 1)], 9) + 8;
+        out.push_back({ MixerLayout::muteBase + k, Rect(x, y - 6, 15, 12) });
+        out.push_back({ MixerLayout::soloBase + k, Rect(x + 18, y - 6, 15, 12) });
+    }
+    return out;
+}
+
 std::vector<std::pair<int, Rect>> BoxGeo::triggers() const {
     if (node->collapsed) return {};
     std::vector<int> t;
@@ -155,6 +169,12 @@ static void portRowsDraw(GC& g, const BoxGeo& geo) {
         float y = BoxLayout::header + 3 + float(r) * BoxLayout::portRow + BoxLayout::portRow / 2;
         if (geo.node->kind != "arrange" && r < int(p.ins.size())) g.textLeft(p.ins[size_t(r)], { 10, y }, 9, Theme::dim());
         if (outLabels && r < int(p.outs.size())) g.textRight(p.outs[size_t(r)], { geo.w - 10, y }, 9, Theme::dim());
+    }
+    for (auto& [i, q] : geo.mixButtons()) {
+        bool on = BoxLayout::param(*geo.node, geo.spec->params[size_t(i)].key.c_str(), 0) > 0.5f, solo = i >= MixerLayout::soloBase;
+        g.fillRounded(q, 2, on ? (solo ? Theme::meterYellow : Theme::text()) : Theme::row());
+        if (!on) g.strokeRounded(q.reduced(0.5f), 2, Theme::border(), 1);
+        g.text(solo ? "S" : "M", q.getCentre(), 8, on ? (solo ? juce::Colours::black : Theme::box()) : Theme::dim(), true);
     }
     if (geo.node->kind == "slider" || geo.node->kind == "knob")
         g.textRight("multi", { geo.w - 10, BoxLayout::outlet(*geo.node, *geo.spec, geo.hw, 8).y - float(geo.node->y) }, 9, Theme::dim());

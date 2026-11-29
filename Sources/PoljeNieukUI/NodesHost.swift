@@ -297,7 +297,7 @@ private typealias PColor = UIColor
 private enum Region: Equatable {
     case port(Int, output: Bool)
     case button(BoxGeo.Button)
-    case title, grab, trigger(Int), row(Int), display, grip
+    case title, grab, trigger(Int), row(Int), display, grip, toggle(Int)
     case text
     case group, groupName
     case nothing
@@ -772,6 +772,7 @@ private enum Region: Equatable {
         for (i, r) in geo.triggers where r.contains(p) { return .trigger(i) }
         for (i, r) in geo.rows where r.insetBy(dx: 0, dy: -1.5).contains(p) { return .row(i) }
         if let d = geo.display, d.contains(p) { return .display }
+        for (i, r) in geo.mixButtons where r.insetBy(dx: -1, dy: -1).contains(p) { return .toggle(i) }
         if let pr = geo.portRows, pr.contains(p) { return .grab }
         return .nothing
     }
@@ -938,6 +939,11 @@ private enum Region: Equatable {
             }
         case .trigger(let i):
             if let r = it.geo?.triggers.first(where: { $0.0 == i })?.1, inside(r) { m.fire(id, i) }
+        case .toggle(let i):
+            // smix M / S
+            if let r = it.geo?.mixButtons.first(where: { $0.0 == i })?.1, inside(r.insetBy(dx: -1, dy: -1)), let node = it.node, let spec = it.spec, i < spec.params.count {
+                m.setParam(id, i, (node.params[spec.params[i].key] ?? 0) > 0.5 ? 0 : 1)
+            }
         case .row(let i):
             guard let node = it.node, let spec = it.spec else { break }
             let ps = spec.params[i]

@@ -23,7 +23,7 @@ public enum TapeLayout {
     public static func params() -> [ParamSpec] {
         [.trigger("rec", "REC"), .trigger("play", "PLAY"), .trigger("stop", "STOP"), .trigger("rtz", "|<"), .trigger("clear", "CLR"),
          ParamSpec("speed", "speed", -2, 2, 1, unit: "x"),
-         ParamSpec("motor", "motor", 0, 3, 0.4, unit: "s"),
+         ParamSpec("motor", "motor", 0.001, 10, 0.4, unit: "s", curve: .exponential),
          ParamSpec("wow", "wow", 0, 1, 0.15, unit: "%"),
          ParamSpec("flutter", "flutter", 0, 1, 0.15, unit: "%"),
          ParamSpec("drive", "saturation", 0, 1, 0.3, unit: "%"),
@@ -42,7 +42,14 @@ public enum TapeLayout {
 }
 
 /// The UI's way to move the tape (seconds).
-public protocol TapeTransport: AnyObject { var seekRequest: Double { get set } }
+public protocol TapeTransport: AnyObject {
+    var seekRequest: Double { get set }
+    /// a hand on the tape: 0 none, 1 holding it (it brakes to a stop), 2 moving it (it follows `scrubSpeed`)
+    var handMode: Int { get set }
+    var scrubSpeed: Double { get set }
+    /// bumped with each new scrub speed (no news for 60 ms: the hand has stopped)
+    var scrubSerial: Int { get set }
+}
 
 /// The interpolation kernel: a Kaiser-windowed sinc, 8 zero crossings each side, 512 steps per sample.
 enum TapeSinc {
@@ -124,6 +131,11 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
     private var peak: Float = 0
     /// Main thread: jump here (seconds), or -1.
     public var seekRequest: Double = -1
+    public var handMode = 0
+    public var scrubSpeed: Double = 0
+    public var scrubSerial = 0
+    private var lastSerial = 0, sinceScrub = 0
+    private var scrubTarget: Double = 0
 
     override init(spec: ModuleSpec, sampleRate: Double) {
         cap = Int(sampleRate * TapeLayout.seconds)
@@ -188,7 +200,13 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
         let hasCV = isConnected(connected, 2)
         // clocked loops: at ½×, 1×, 2× … (either way) the loop is held in time with the clock
         let l2 = log2(max(abs(speedK), 1e-6))
-        let lockable = loopMode && beats > 0 && ctx.running && !hasCV && abs(speedK) >= 0.24 && abs(l2 - l2.rounded()) < 0.01
+        let hand = handMode
+        if hand == 2 {
+            if scrubSerial != lastSerial { lastSerial = scrubSerial; scrubTarget = min(max(scrubSpeed, -4), 4); sinceScrub = 0 }
+            else { sinceScrub += frames; if Double(sinceScrub) > 0.06 * sr { scrubTarget = 0 } }
+        }
+        let brake = 1 / (0.6 * sr), scrubC = 1 - exp(-1 / (0.03 * sr))
+        let lockable = hand == 0 && loopMode && beats > 0 && ctx.running && !hasCV && abs(speedK) >= 0.24 && abs(l2 - l2.rounded()) < 0.01
         func clockPos(_ b: Double) -> Double {
             var ph = (b * speedK / beats).truncatingRemainder(dividingBy: 1)
             if ph < 0 { ph += 1 }
@@ -234,8 +252,8 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
         bump.0.set(cb); bump.1.set(cb)
         let cl = TapeBiquad.highpass(min(max(bumpF * 0.45, 3), nyq), 0.7071, sr)
         lowCut.0.set(cl); lowCut.1.set(cl)
-        let wobble = 1 - age * 0.35 * (0.5 + 0.5 * sin(ph.4))
-        let hfF = min(max((4000 + 18000 * pow(quality, 1.5)) * k * wobble, 20), nyq)
+        let wobble = 1 - age * 0.6 * (0.5 + 0.5 * sin(ph.4))
+        let hfF = min(max((4000 + 18000 * pow(quality, 1.5)) * k * wobble * (1 - 0.55 * age), 20), nyq)
         let ch = TapeBiquad.lowpass(hfF, 0.6, sr)
         hf.0.set(ch); hf.1.set(ch)
         let poleC = Float(1 - exp(-2 * Double.pi * hfF * 1.4 / sr))
@@ -244,13 +262,15 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
         let g = 1 + drive * 8 * Float(1 + (1 - quality) * 0.8), makeup = (1 + drive * 0.8) / g
         let emph: Float = 1
         let hissAmp = hiss * 0.012 * Float(0.4 + 1.2 * (1 - quality))
-        let wowD = (wow + (1 - quality) * 0.12) * 0.012, flD = (flutter + (1 - quality) * 0.15) * 0.003
+        // gentle at the bottom of each knob, drastic at the top: wow up to ±8 %, flutter ±1.5 %
+        let wowD = 0.002 * (1 - quality) + 0.008 * wow + 0.07 * wow * wow
+        let flD = 0.0005 * (1 - quality) + 0.003 * flutter + 0.012 * flutter * flutter
         let width = Float(0.65 + 0.35 * quality)
         let rate = motor > 0.005 ? 1 / (motor * sr) : 10.0
         let smooth = 1 - exp(-1 / (0.01 * sr))
         let wN = 2 * Double.pi * 1.5 / sr, fN = 2 * Double.pi * 30 / sr
         let wNorm = 1 / (wN / 2).squareRoot() * 0.9, fNorm = 1 / (fN / 2).squareRoot() * 0.6
-        let dropRate = age * age * 3 / sr
+        let dropRate = age * age * 12 / sr
         var pk: Float = 0
 
         for i in 0..<frames {
@@ -268,7 +288,9 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
             var tgt = playing ? speedK : 0
             if hasCV { tgt *= Double(exp2(min(max(cv[i], -0.5), 0.5) * 10)) }
             target = tgt
-            motorV += min(max(target - motorV, -rate), rate)
+            if hand == 1 { motorV += min(max(-motorV, -brake), brake) }          // a hand holding the reel
+            else if hand == 2 { motorV += (scrubTarget - motorV) * scrubC }      // the tape follows the hand
+            else { motorV += min(max(target - motorV, -rate), rate) }
             v += (motorV - v) * smooth
             let av = abs(v)
             // wow and flutter: rates turn with the capstan, so they slow down with the tape
@@ -382,7 +404,7 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
             // age: dropouts (spots on the tape: more of them, shorter, the faster it runs) and a wandering level
             if age > 0 {
                 if dropLen <= 0 {
-                    if Double(noise() * 0.5 + 0.5) < dropRate * av { dropLen = (0.015 + 0.055 * Double(noise() * 0.5 + 0.5)) * sr / max(av, 0.1); dropT = 0; dropDepth = 0.25 + 0.6 * (noise() * 0.5 + 0.5) }
+                    if Double(noise() * 0.5 + 0.5) < dropRate * av { dropLen = (0.015 + 0.105 * Double(noise() * 0.5 + 0.5)) * sr / max(av, 0.1); dropT = 0; dropDepth = 0.4 + 0.6 * (noise() * 0.5 + 0.5) }
                 } else {
                     let s = Float(sin(Double.pi * dropT / dropLen))
                     let gd = 1 - dropDepth * s * s
@@ -390,7 +412,7 @@ final class TapeNode: DSPNode, SampleBufferNode, TapeTransport {
                     dropT += 1
                     if dropT >= dropLen { dropLen = 0 }
                 }
-                let lv = Float(1 - age * 0.16 * (0.5 + 0.5 * sin(ph.4 * 0.77 + 1.3)))
+                let lv = Float(1 - age * 0.4 * (0.5 + 0.5 * sin(ph.4 * 0.77 + 1.3)))
                 yl *= lv; yr *= lv
             }
             // a lo-fi tape is narrower; the electronics block DC (and what slows down below it fades out)

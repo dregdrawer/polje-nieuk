@@ -1248,12 +1248,12 @@
           "unit" : "x"
         },
         {
-          "curve" : "linear",
+          "curve" : "exponential",
           "def" : 0.40000000596046448,
           "key" : "motor",
           "kind" : "continuous",
-          "max" : 3,
-          "min" : 0,
+          "max" : 10,
+          "min" : 0.0010000000474974513,
           "name" : "motor",
           "unit" : "s"
         },
@@ -11439,6 +11439,326 @@
           "max" : 1,
           "min" : 0,
           "name" : "show pans",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m1",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "1 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m2",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "2 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m3",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "3 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m4",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "4 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m5",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "5 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m6",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "6 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m7",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "7 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m8",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "8 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m9",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "9 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m10",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "10 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m11",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "11 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m12",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "12 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m13",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "13 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m14",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "14 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m15",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "15 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "m16",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "16 mute",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s1",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "1 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s2",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "2 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s3",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "3 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s4",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "4 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s5",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "5 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s6",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "6 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s7",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "7 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s8",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "8 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s9",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "9 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s10",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "10 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s11",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "11 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s12",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "12 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s13",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "13 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s14",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "14 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s15",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "15 solo",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "s16",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "16 solo",
           "unit" : ""
         }
       ],

@@ -265,17 +265,45 @@ final class TapeDisplay: NativeDisplay {
         let tr = track(r)
         t.seekRequest = Double(min(max((p.x - tr.minX) / max(tr.width, 1), 0), 1)) * len
     }
+    // a hand on the deck: hold to brake the tape to a stop, drag sideways to move it yourself (forwards or
+    // backwards, as fast as you move), let go and the motor takes over again; double-click: play / stop
+    private var onDeck = false
+    private var last: (x: CGFloat, t: CFTimeInterval) = (0, 0)
+    private var handSpeed: Double = 0
+
     override func press(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) -> Bool {
-        guard track(r).insetBy(dx: -4, dy: 0).contains(p) else { return false }
-        seek(p, r)
+        if track(r).insetBy(dx: -4, dy: 0).contains(p) { onDeck = false; seek(p, r); return true }
+        guard deck(r).contains(p), let t = dsp as? TapeTransport else { return false }
+        onDeck = true
+        last = (p.x, CACurrentMediaTime()); handSpeed = 0
+        t.handMode = 1
         return true
     }
-    override func drag(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) { seek(p, r) }
+    override func drag(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) {
+        guard onDeck else { seek(p, r); return }
+        guard let t = dsp as? TapeTransport, info.moved else { return }
+        let now = CACurrentMediaTime(), dt = max(now - last.t, 0.004)
+        // the tape moves 70 points a second at 1× (as drawn): the hand's speed in those terms, a little smoothed
+        let v = Double(p.x - last.x) / dt / 70
+        handSpeed += (v - handSpeed) * min(dt / 0.04, 1)
+        last = (p.x, now)
+        t.scrubSpeed = handSpeed
+        t.scrubSerial &+= 1
+        t.handMode = 2
+    }
+    override func release(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) {
+        guard onDeck else { return }
+        onDeck = false
+        (dsp as? TapeTransport)?.handMode = 0
+        if !info.moved && info.clickCount == 2, let d = dsp {
+            model.fire(id, d.readouts[TapeLayout.stateSlot] >= 1 ? TapeLayout.stop : TapeLayout.play)
+        }
+    }
 
     override func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? {
         if strip(r).contains(p) { return ("position", "Where the tape is, and how long what's on it lasts. Click or drag along the bar to move the tape there.") }
         if deck(r).contains(p) {
-            return ("tape", "The tape: the reels turn with its speed and direction — wow and flutter too — and it winds from the left reel to the right. The needle is the output level. Drop an audio file on the box (or a recording from rec) to put it on the tape, or press REC to record what comes in.")
+            return ("tape", "The tape: the reels turn with its speed and direction — wow and flutter too — and it winds from the left reel to the right (in loop mode it goes round two rollers, and the splice passes the head as the loop starts again). Hold it to brake it to a stop with your hand, drag sideways to move it yourself, forwards or backwards; let go and the motor takes over. Double-click: play / stop. The needle is the output level. Drop an audio file on the box (or a recording from rec) to put it on the tape.")
         }
         return nil
     }

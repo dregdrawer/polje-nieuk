@@ -692,6 +692,32 @@ let lock1 = lockError(1), lockHalf = lockError(0.5), lockRev = lockError(-1)
 check(lock1 < 0.02 && lockHalf < 0.02 && lockRev < 0.02,
       "a clocked 1-bar loop keeps in time at 1×, ½× and backwards (worst \(String(format: "%.1f / %.1f / %.1f", lock1 * 1000, lockHalf * 1000, lockRev * 1000)) ms)")
 
+// drastic at the top of the knobs: full wow swings the pitch by more than a semitone either way
+let wowRun = tapeRun(["wow": 1], tapeIn, seconds: 4)
+let wowHz = stride(from: 24000, to: wowRun.count - 2400, by: 2400).map { zeroCrossFreq(Array(wowRun[$0..<($0 + 2400)])) }
+let wowSpan = (wowHz.max() ?? 0) / max(wowHz.min() ?? 1, 1)
+check(wowSpan > 1.08, "wow at full warbles the pitch hard (\(Int(wowHz.min() ?? 0)) … \(Int(wowHz.max() ?? 0)) Hz)")
+
+// a hand on the tape: holding it brakes it to a stop, moving it runs it at the hand's speed, letting go hands it back
+var handV: [Float] = []
+_ = tapeRun(["motor": 0.5], tapeIn, seconds: 4, every: { b, n in
+    let t = n as! TapeTransport
+    if b == 750 { t.handMode = 1 }                                    // hold at 1 s
+    if b >= 1500 && b < 2250 { t.handMode = 2; t.scrubSpeed = -1.5; t.scrubSerial += 1 }   // drag backwards 2 … 3 s
+    if b == 2250 { t.handMode = 0 }                                   // let go at 3 s
+    handV.append(n.readouts[2])
+})
+check(abs(handV[745] - 1) < 0.02 && abs(handV[1490]) < 0.01 && abs(handV[2240] + 1.5) < 0.05 && handV[2990] > 0.3 && handV[2990] > handV[2600],
+      "a hand brakes the tape to a stop, drags it backwards, and the motor takes it back (\(handV[745]) → \(handV[1490]) → \(handV[2240]) → \(handV[2990]))")
+
+print("Stereo mix mute / solo")
+let smixOn = rms(runModule("smix", input: sine(300, 0.5)).outs[0][4800...])
+let smixMuted = rms(runModule("smix", params: ["m1": 1], input: sine(300, 0.5)).outs[0][4800...])
+let smixOther = rms(runModule("smix", params: ["s2": 1], input: sine(300, 0.5)).outs[0][4800...])
+let smixSolo = rms(runModule("smix", params: ["s1": 1], input: sine(300, 0.5)).outs[0][4800...])
+check(smixOn > 0.1 && smixMuted < 1e-4 && smixOther < 1e-4 && abs(smixSolo - smixOn) < 1e-4,
+      "M silences a channel, S on another channel silences it, its own S keeps it (\(String(format: "%.3f / %.5f / %.5f / %.3f", smixOn, smixMuted, smixOther, smixSolo)))")
+
 print("Sampler PLAY synced to the clock")
 // a 2.4 s loop (not a whole number of beats at 120 BPM) should be stretched to 4 beats = 2.0 s
 var odd = [Float](repeating: 0, count: Int(sr * 2.4))

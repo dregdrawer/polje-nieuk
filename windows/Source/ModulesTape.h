@@ -18,6 +18,8 @@ namespace TapeLayout {
 
 /// The UI moves the tape (seconds); false when `n` isn't a tape.
 bool tapeSeek(DSPNode* n, double seconds);
+/// A hand on the tape: 0 none, 1 holding it (brakes to a stop), 2 moving it at `speed` (×).
+void tapeHand(DSPNode* n, int mode, double speed);
 
 Factory factoryTape(const std::string& kind);
 

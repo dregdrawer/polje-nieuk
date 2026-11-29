@@ -256,17 +256,42 @@ public:
         auto tr = track(r);
         tapeSeek(d, double(std::clamp((p.x - tr.getX()) / std::max(tr.getWidth(), 1.0f), 0.0f, 1.0f)) * len);
     }
+    // a hand on the deck: hold to brake the tape to a stop, drag sideways to move it yourself (forwards or
+    // backwards, as fast as you move), let go and the motor takes over again; double-click: play / stop
+    bool onDeck = false;
+    float lastX = 0; double lastT = 0, handSpeed = 0;
     bool press(Pt p, Rect r, const PointerInfo&) override {
-        if (!track(r).expanded(4, 0).contains(p)) return false;
-        seek(p, r);
+        if (track(r).expanded(4, 0).contains(p)) { onDeck = false; seek(p, r); return true; }
+        auto* d = dsp();
+        if (!d || !deck(r).contains(p)) return false;
+        onDeck = true;
+        lastX = p.x; lastT = nowSeconds(); handSpeed = 0;
+        tapeHand(d, 1, 0);
         return true;
     }
-    void drag(Pt p, Rect r, const PointerInfo&) override { seek(p, r); }
+    void drag(Pt p, Rect r, const PointerInfo& info) override {
+        if (!onDeck) { seek(p, r); return; }
+        auto* d = dsp();
+        if (!d || !info.moved) return;
+        double now = nowSeconds(), dt = std::max(now - lastT, 0.004);
+        double v = double(p.x - lastX) / dt / 70;           // the tape moves 70 points a second at 1× (as drawn)
+        handSpeed += (v - handSpeed) * std::min(dt / 0.04, 1.0);
+        lastX = p.x; lastT = now;
+        tapeHand(d, 2, handSpeed);
+    }
+    void release(Pt, Rect, const PointerInfo& info) override {
+        if (!onDeck) return;
+        onDeck = false;
+        auto* d = dsp();
+        if (!d) return;
+        tapeHand(d, 0, 0);
+        if (!info.moved && info.clickCount == 2) model.fire(id, d->readouts[TapeLayout::stateSlot] >= 1 ? TapeLayout::stop : TapeLayout::play);
+    }
 
     std::optional<std::pair<juce::String, juce::String>> help(Pt p, Rect r) override {
         if (strip(r).contains(p)) return std::make_pair(juce::String("position"), juce::String("Where the tape is, and how long what's on it lasts. Click or drag along the bar to move the tape there."));
         if (deck(r).contains(p))
-            return std::make_pair(juce::String("tape"), juce::String("The tape: the reels turn with its speed and direction (wow and flutter too) and it winds from the left reel to the right. The needle is the output level. Drop an audio file on the box (or a recording from rec) to put it on the tape, or press REC to record what comes in."));
+            return std::make_pair(juce::String("tape"), juce::String("The tape: the reels turn with its speed and direction (wow and flutter too) and it winds from the left reel to the right (in loop mode it goes round two rollers, and the splice passes the head as the loop starts again). Hold it to brake it to a stop with your hand, drag sideways to move it yourself, forwards or backwards; let go and the motor takes over. Double-click: play / stop. The needle is the output level. Drop an audio file on the box (or a recording from rec) to put it on the tape, or press REC to record what comes in."));
         return std::nullopt;
     }
 };

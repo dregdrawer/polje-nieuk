@@ -665,6 +665,7 @@ Canvas::Hit Canvas::region(Item& it, Pt p) {
     for (auto& [i, r] : geo.triggers()) if (r.contains(p)) { h.region = Region::trigger; h.index = i; return h; }
     for (auto& [i, r] : geo.rows()) if (r.expanded(0, 1.5f).contains(p)) { h.region = Region::row; h.index = i; return h; }
     if (auto d = geo.display(); d && d->contains(p)) { h.region = Region::display; return h; }
+    for (auto& [i, r] : geo.mixButtons()) if (r.expanded(1).contains(p)) { h.region = Region::toggle; h.index = i; return h; }
     if (auto pr = geo.portRows(); pr && pr->contains(p)) { h.region = Region::grab; return h; }
     return h;
 }
@@ -864,6 +865,11 @@ void Canvas::ended(Pt screen, bool cancelled) {
             break;
         case Region::trigger:
             for (auto& [i, r] : it->geo->triggers()) if (i == pr.hit.index && inside(r)) model.fire(id, i);
+            break;
+        case Region::toggle:                                    // smix M / S
+            for (auto& [i, r] : it->geo->mixButtons())
+                if (i == pr.hit.index && inside(r.expanded(1)) && i < int(it->spec->params.size()))
+                    model.setParam(id, i, BoxLayout::param(it->node, it->spec->params[size_t(i)].key.c_str(), 0) > 0.5f ? 0.0f : 1.0f);
             break;
         case Region::row: {
             if (!it->spec) break;

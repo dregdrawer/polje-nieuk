@@ -214,9 +214,20 @@ final class MixerNode: DSPNode {
 
 /// smix: the mixer for stereo sources — each channel an L and an R inlet, one level for both, pan as balance
 /// (centre = both sides at unity). arrange's "multi" outlet patches every track into it.
+/// smix: the mixer's rows, then a mute and a solo per channel (the M / S buttons on each channel's R row).
+public enum StereoMixLayout {
+    public static let muteBase = MixerLayout.showPansIndex + 1
+    public static let soloBase = muteBase + MixerLayout.maxChannels
+    static func params() -> [ParamSpec] {
+        MixerLayout.params() + (1...MixerLayout.maxChannels).map { .toggle("m\($0)", "\($0) mute", false) }
+            + (1...MixerLayout.maxChannels).map { .toggle("s\($0)", "\($0) solo", false) }
+    }
+}
+
 final class StereoMixerNode: DSPNode {
     private var meterL = PeakMeter(), meterR = PeakMeter()
     private var chMeters = [PeakMeter](repeating: PeakMeter(), count: MixerLayout.maxChannels)
+    private var open = [Float](repeating: 1, count: MixerLayout.maxChannels)    // mute / solo, faded (5 ms)
     override func process(frames: Int, inputs: UnsafePointer<UnsafePointer<Float>>, connected: UInt64, ctx: ProcessContext) {
         let oL = outputs[0], oR = outputs[1]
         oL.update(repeating: 0, count: frames)
@@ -224,19 +235,27 @@ final class StereoMixerNode: DSPNode {
         let n = MixerLayout.channels(params[0])
         let master = params[MixerLayout.masterIndex]
         for k in n..<MixerLayout.maxChannels { readouts[MixerLayout.channelMeterBase + k] = 0 }
+        var anySolo = false
+        for k in 0..<n where params[StereoMixLayout.soloBase + k] > 0.5 { anySolo = true }
+        let fade = Float(1 - exp(-1 / (0.005 * sampleRate)))
         for k in 0..<n {
             let hasL = isConnected(connected, 2 * k), hasR = isConnected(connected, 2 * k + 1)
-            guard hasL || hasR else { readouts[MixerLayout.channelMeterBase + k] = 0; continue }
+            let on: Float = params[StereoMixLayout.muteBase + k] > 0.5 || (anySolo && params[StereoMixLayout.soloBase + k] <= 0.5) ? 0 : 1
+            guard hasL || hasR else { open[k] = on; readouts[MixerLayout.channelMeterBase + k] = 0; continue }
+            if on == 0 && open[k] < 1e-4 { open[k] = 0; readouts[MixerLayout.channelMeterBase + k] = chMeters[k].update(peak: 0, frames, sampleRate: sampleRate); continue }
             let g = params[1 + 2 * k] * master
             let bal = min(max(params[2 + 2 * k], -1), 1)
             let gl = g * min(1, 1 - bal), gr = g * min(1, 1 + bal)
             let sL = hasL ? inputs[2 * k] : inputs[2 * k + 1], sR = hasR ? inputs[2 * k + 1] : inputs[2 * k]
             var pk: Float = 0
+            var o = open[k]
             for i in 0..<frames {
-                oL[i] += sL[i] * gl
-                oR[i] += sR[i] * gr
-                pk = max(pk, abs(sL[i]), abs(sR[i]))
+                o += (on - o) * fade
+                oL[i] += sL[i] * gl * o
+                oR[i] += sR[i] * gr * o
+                pk = max(pk, abs(sL[i]) * o, abs(sR[i]) * o)
             }
+            open[k] = o
             readouts[MixerLayout.channelMeterBase + k] = chMeters[k].update(peak: pk * abs(g), frames, sampleRate: sampleRate)
         }
         readouts[0] = meterL.update(oL, frames, sampleRate: sampleRate)
