@@ -1914,6 +1914,7 @@ std::unique_ptr<NativeDisplay> NativeDisplay::make(AppModel& m, const PatchNode&
     if (k == "plugin") return makePluginDisplay(m, n, s);
     if (k == "midi") return makeMIDIDisplay(m, n, s);
     if (k == "arrange") return makeArrangeDisplay(m, n, s);
+    if (k == "tape") return makeTapeDisplay(m, n, s);
     if (k == "scope") return std::make_unique<ScopeDisplay>(m, n, s);
     if (k == "drumsynth") return std::make_unique<DrumSynthDisplay>(m, n, s);
     if (k == "rack") return std::make_unique<RackDisplay>(m, n, s);

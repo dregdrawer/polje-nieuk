@@ -1098,7 +1098,6 @@ final class ArrangeDisplay: NativeDisplay {
         guard !sel.isEmpty else { return }
         if sel.count == 1 && n.clips[sel[0]].length * spbSec >= 8 {
             model.arrangeInsertTrack(id, after: n.clips[sel[0]].track, copy: true, only: sel)
-            select([])
         } else {
             duplicateNext(sel)
         }
@@ -1311,7 +1310,7 @@ final class ArrangeDisplay: NativeDisplay {
                 "stop": ("stop", "Stops the transport; the next play starts from the beginning (or the loop's start)."),
                 "rec": ("record armed tracks", "Records every armed track (● in its header) to its own file, from the next bar (or straight away when you press play). When you stop, each take lands as a clip where it was played."),
                 "loop": ("loop", "Switches looping on and off. Drag on the bar ruler to set where the loop is."),
-                "sel": ("select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate (dup or ⌥-drag) and delete them together. A right-drag (or the top bar's select tool) draws the box too. Keys: ⌘D duplicate, ⌘A all, ⌘C ⌘X ⌘V copy / cut / paste, ⌘E split at the playhead, Delete, Esc."),
+                "sel": ("select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate (dup or ⌥-drag) and delete them together. A right-drag (or the top bar's select tool) selects a stretch of time on the tracks it covers instead: Delete, ⌘D ⌘C ⌘X ⌘V ⌘E then act on that stretch. Keys: ⌘D duplicate, ⌘A all, ⌘C ⌘X ⌘V copy / cut / paste, ⌘E split at the playhead, Delete, Esc."),
                 "cut": ("cut tool", "Click a clip to split it there (on the snap grid; hold ⌘ for anywhere). A double-click splits too, without the tool."),
                 "dup": ("duplicate", "A clip shorter than 8 seconds (or several clips): a copy right after it. A longer clip: a copy on a new track below. Right-click a clip or a track header for the other kinds."),
                 "del": ("delete", "Deletes the selected clips (the delete key does too)."),
@@ -1462,11 +1461,13 @@ extension AppModel {
         let count = ArrangeLayout.count(patch.nodes[i].params["tracks"])
         guard count < ArrangeLayout.tracks, t < count else { return }
         let F = ArrangeLayout.trackFields
-        var clips = n.clips.map { c -> ArrangeClip in var c = c; if c.track > t { c.track += 1 }; return c }
+        var clips = n.clips.map { c -> ArrangeClip in var c = c; if c.track > t { c.track += 1 }; return c }.filter { $0.track < ArrangeLayout.tracks }
+        var copies = 0
         if copy {
             // a copy of the track's clips (or just the ones given) on the new track
             let source = only.map { o in o.filter { $0 < n.clips.count }.map { n.clips[$0] } } ?? n.clips.filter { $0.track == t }
             clips += source.map { var c = $0; c.track = t + 1; return c }
+            copies = source.count
         }
         var tracks = n.trackData
         let row: [Float] = copy ? Array(tracks[(t * F)..<(t * F + F)]) : [1, 0, 0, 0, 0]
@@ -1474,7 +1475,7 @@ extension AppModel {
         tracks.removeLast(F)
         editNodeAndCables(id) { node, cables in
             node.params["tracks"] = Float(count + 1)
-            node.data[ArrangeLayout.clipsKey] = ArrangeClip.encode(clips.filter { $0.track < ArrangeLayout.tracks })
+            node.data[ArrangeLayout.clipsKey] = ArrangeClip.encode(clips)
             node.data[ArrangeLayout.tracksKey] = tracks
             cables = cables.compactMap { c in
                 var c = c
@@ -1483,7 +1484,10 @@ extension AppModel {
                 return c
             }
         }
-        ArrangeViews.set(id) { $0.selected = [] }
+        // dup / ⌘D on a long clip: the copy stays selected, so it can be duplicated again
+        let sel = only != nil && copies > 0 ? Set((clips.count - copies)..<clips.count) : []
+        ArrangeViews.set(id) { $0.selected = sel; $0.range = nil }
+        if !sel.isEmpty { ArrangeViews.focused = id }
     }
 
     /// Remove track `t`: its clips and cables go, the tracks under it move up.

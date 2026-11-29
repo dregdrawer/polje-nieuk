@@ -1518,7 +1518,7 @@ void AppModel::restoreBuffers() {
         seenVersion[dsp] = b->contentVersion();
         auto f = sampleFile(n.id);
         if (!f.existsAsFile()) continue;
-        auto audio = AudioFiles::read(f, host.sampleRate, 120);
+        auto audio = AudioFiles::read(f, host.sampleRate, double(b->bufferCapacity()) / host.sampleRate);
         if (audio.empty()) continue;
         b->load(audio);
         samplerAnalyze(dsp);

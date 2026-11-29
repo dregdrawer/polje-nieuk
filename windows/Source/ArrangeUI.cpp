@@ -6,6 +6,8 @@ namespace pn {
 
 // ---------------------------------------------------------------- view state (not saved with the patch)
 
+/// a selected stretch of time on tracks t0…t1 (a selection band): Delete, Ctrl+D C X V E act on it
+struct ArrangeRange { int t0 = 0, t1 = 0; double a = 0, b = 0; bool has(int t) const { return t >= t0 && t <= t1; } };
 struct ArrangeViewState {
     double scroll = 0;            // beats at the lane area's left edge
     float ppb = 14;               // points per beat
@@ -13,6 +15,7 @@ struct ArrangeViewState {
     std::optional<int> track;     // a selected track: the strip sets its level and pan
     bool cut = false, selecting = false;
     std::optional<Rect> band;
+    std::optional<ArrangeRange> range;
     int version = 0;
 };
 struct ArrangeDropPreview { int lane; double start, length; juce::String name, path; };
@@ -24,6 +27,7 @@ namespace ArrangeViews {
     static juce::String active;                  // the arrange box clicked last (its key shortcuts); a canvas click clears it
     static std::map<juce::String, std::function<bool(const juce::String&)>*> shortcuts;
     static std::vector<std::pair<ArrangeClip, juce::String>> clipboard;    // copied clips, with their files' paths
+    static double clipBeat = 0, clipLength = 0; static int clipTrack = 0;   // where the copied stretch started
     static ArrangeViewState get(const juce::String& id) { auto it = state.find(id); return it == state.end() ? ArrangeViewState() : it->second; }
     template <class F> static void set(const juce::String& id, F f) { auto s = get(id); f(s); s.version++; state[id] = s; liveRefreshNow = true; }
     /// Grid lines: the finest power-of-two step (1/256 notes … 16 bars) at least 14 px apart; half of it
@@ -273,6 +277,17 @@ public:
                 if (xx < areaS.getX() - 1 || xx > areaS.getRight() + 1) continue;
                 g.fill(Rect(xx - 0.75f, areaS.getY(), 1.5f, areaS.getHeight()), loopOn ? Theme::selected().withAlpha(0.8f) : Theme::dim().withAlpha(0.5f));
             }
+            if (v.range) {
+                auto rg = *v.range;
+                float x0 = std::max(geo.x(rg.a, v), geo.area().getX()) + o.x, x1 = std::min(geo.x(rg.b, v), geo.area().getRight()) + o.x;
+                int f = std::max(rg.t0, geo.first), l = std::min(rg.t1, geo.first + geo.shown - 1);
+                if (x1 > x0 && l >= f) {
+                    Rect q(x0, at(geo.lane(f)).getY(), x1 - x0, at(geo.lane(l)).getBottom() - at(geo.lane(f)).getY());
+                    g.fill(q, Theme::selected().withAlpha(0.16f));
+                    juce::Path pp; pp.addRectangle(q.reduced(0.5f));
+                    g.stroke(pp, Theme::selected().withAlpha(0.9f), 1);
+                }
+            }
             if (v.band) {
                 auto q = at(*v.band);
                 g.fill(q, Theme::selected().withAlpha(0.08f));
@@ -445,8 +460,8 @@ public:
     double cs(const ArrangeClip& c) { return spbSec() * c.speed(); }
     double snapped(double b, const PointerInfo& info) { double g = ArrangeViews::snap(node, view().ppb); return g > 0 && !info.command ? std::round(b / g) * g : b; }
     void commit(const std::vector<ArrangeClip>& clips) { model.setData(id, ArrangeLayout::clipsKey, ArrangeClip::encode(clips)); }
-    void select(const std::set<int>& s) {
-        ArrangeViews::set(id, [&](ArrangeViewState& st) { st.selected = s; if (!s.empty()) st.track.reset(); });
+    void select(const std::set<int>& s, std::optional<ArrangeRange> range = std::nullopt) {
+        ArrangeViews::set(id, [&](ArrangeViewState& st) { st.selected = s; st.range = range; if (!s.empty() || range) st.track.reset(); });
         ArrangeViews::focused = s.empty() ? juce::String() : id;
     }
     void redraw() { ArrangeViews::set(id, [](ArrangeViewState&) {}); }
@@ -564,6 +579,7 @@ public:
                 select(s); op = Op::band; bandKeep = s;
                 return true;
             }
+            if (v.range) { select(v.selected); v = view(); }        // grabbing a clip leaves the time selection
             if (!v.selected.count(i)) select({ i });
             if (v.cut || info.clickCount == 2) { select({ i }); return true; }
             anchor = c; opIndex = i;
@@ -608,9 +624,22 @@ public:
             case Op::band: {
                 Rect band(std::min(info.start.x, pt.x), std::min(info.start.y, pt.y), std::abs(pt.x - info.start.x), std::abs(pt.y - info.start.y));
                 auto s = bandKeep;
-                for (size_t i = 0; i < n->clips.size(); ++i) if (geo.visible(n->clips[i].track) && geo.clipRect(n->clips[i], v).intersects(band)) s.insert(int(i));
-                ArrangeViews::set(id, [&](ArrangeViewState& st) { st.band = band; st.selected = s; });
-                ArrangeViews::focused = s.empty() ? juce::String() : id;
+                std::optional<ArrangeRange> rg;
+                if (bandKeep.empty()) {
+                    // a stretch of time on the lanes it covers (snapped to the grid), like a DAW's time selection
+                    std::vector<int> lanes;
+                    for (int k = geo.first; k < geo.first + geo.shown; ++k)
+                        if (k < geo.tracks && geo.lane(k).getY() < band.getBottom() && geo.lane(k).getBottom() > band.getY()) lanes.push_back(k);
+                    double a = std::max(snapped(geo.beat(band.getX(), v), info), 0.0), b = snapped(geo.beat(band.getRight(), v), info);
+                    if (!lanes.empty() && b - a > 0.001) {
+                        rg = ArrangeRange { lanes.front(), lanes.back(), a, b };
+                        for (size_t i = 0; i < n->clips.size(); ++i) if (rg->has(n->clips[i].track) && n->clips[i].end() > a && n->clips[i].start < b) s.insert(int(i));
+                    }
+                } else {
+                    for (size_t i = 0; i < n->clips.size(); ++i) if (geo.visible(n->clips[i].track) && geo.clipRect(n->clips[i], v).intersects(band)) s.insert(int(i));
+                }
+                ArrangeViews::set(id, [&](ArrangeViewState& st) { if (rg) st.band.reset(); else st.band = band; st.selected = s; st.range = rg; if (rg) st.track.reset(); });
+                ArrangeViews::focused = s.empty() && !rg ? juce::String() : id;
                 return;
             }
             case Op::trimL: {
@@ -833,15 +862,55 @@ public:
         commit(clips);
         select(s);
     }
+    // ---------------------------------------------------------------- the time selection
+    std::vector<ArrangeClip> removing(const ArrangeRange& rg, const std::vector<ArrangeClip>& clips) {
+        std::vector<ArrangeClip> out;
+        for (auto& c : clips) {
+            if (!(rg.has(c.track) && c.end() > rg.a && c.start < rg.b)) { out.push_back(c); continue; }
+            if (auto l = crop(c, -1e18, rg.a)) out.push_back(*l);
+            if (auto r2 = crop(c, rg.b, 1e18)) out.push_back(*r2);
+        }
+        return out;
+    }
+    std::vector<ArrangeClip> pieces(const ArrangeRange& rg, const std::vector<ArrangeClip>& clips) {
+        std::vector<ArrangeClip> out;
+        for (auto& c : clips) if (rg.has(c.track)) if (auto p = crop(c, rg.a, rg.b)) out.push_back(*p);
+        return out;
+    }
+    std::set<int> indices(const ArrangeRange& rg, const std::vector<ArrangeClip>& clips) {
+        std::set<int> s;
+        for (size_t i = 0; i < clips.size(); ++i) if (rg.has(clips[i].track) && clips[i].end() > rg.a + 0.0001 && clips[i].start < rg.b - 0.0001) s.insert(int(i));
+        return s;
+    }
+    void duplicateRange() {
+        auto* n = an(); auto v = view(); if (!n || !v.range) return;
+        auto rg = *v.range; double len = rg.b - rg.a;
+        auto moved = pieces(rg, n->clips);
+        for (auto& c : moved) c.start += len;
+        ArrangeRange next { rg.t0, rg.t1, rg.b, rg.b + len };
+        auto clips = removing(next, n->clips);
+        clips.insert(clips.end(), moved.begin(), moved.end());
+        commit(clips);
+        select(indices(next, clips), next);
+    }
+    void copyRange(const ArrangeRange& rg) {
+        auto* n = an(); if (!n) return;
+        ArrangeViews::clipboard.clear();
+        for (auto& c : pieces(rg, n->clips)) ArrangeViews::clipboard.push_back({ c, c.file < int(n->files.size()) ? n->files[size_t(c.file)] : juce::String() });
+        ArrangeViews::clipBeat = rg.a; ArrangeViews::clipTrack = rg.t0; ArrangeViews::clipLength = rg.b - rg.a;
+    }
+
     void duplicateSelection() {
+        if (view().range) { duplicateRange(); return; }
         auto* n = an(); if (!n) return;
         std::vector<int> sel;
         for (int i : view().selected) if (i < int(n->clips.size())) sel.push_back(i);
         if (sel.empty()) return;
-        if (sel.size() == 1 && n->clips[size_t(sel[0])].length * spbSec() >= 8) { model.arrangeInsertTrack(id, n->clips[size_t(sel[0])].track, true, &sel); select({}); }
+        if (sel.size() == 1 && n->clips[size_t(sel[0])].length * spbSec() >= 8) { model.arrangeInsertTrack(id, n->clips[size_t(sel[0])].track, true, &sel); }
         else duplicateNext(sel);
     }
     void deleteSelection() {
+        if (auto rg = view().range) { if (auto* n = an()) { commit(removing(*rg, n->clips)); select({}, rg); } return; }
         auto* n = an(); if (!n) return;
         auto sel = view().selected;
         std::vector<ArrangeClip> keep;
@@ -915,45 +984,85 @@ public:
         std::set<int> sel;
         for (int i : view().selected) if (i < int(n->clips.size())) sel.insert(i);
         double pos = n->readouts[ArrangeLayout::posSlot];
-        if (key == "d") { if (sel.empty()) return false; duplicateSelection(); }
+        auto rg = view().range;
+        if (key == "delete") { if (sel.empty() && !rg) return false; deleteSelection(); }
+        else if (key == "d") { if (sel.empty() && !rg) return false; duplicateSelection(); }
         else if (key == "a") { if (n->clips.empty()) return false; std::set<int> all; for (int i = 0; i < int(n->clips.size()); ++i) all.insert(i); select(all); }
         else if (key == "c" || key == "x") {
-            if (sel.empty()) return false;
-            ArrangeViews::clipboard.clear();
-            for (int i : sel) { auto& c = n->clips[size_t(i)]; ArrangeViews::clipboard.push_back({ c, c.file < int(n->files.size()) ? n->files[size_t(c.file)] : juce::String() }); }
+            if (rg) copyRange(*rg);
+            else {
+                if (sel.empty()) return false;
+                ArrangeViews::clipboard.clear();
+                double a = 1e18, b = -1e18; int t = 1 << 20;
+                for (int i : sel) {
+                    auto& c = n->clips[size_t(i)];
+                    ArrangeViews::clipboard.push_back({ c, c.file < int(n->files.size()) ? n->files[size_t(c.file)] : juce::String() });
+                    a = std::min(a, c.start); b = std::max(b, c.end()); t = std::min(t, c.track);
+                }
+                ArrangeViews::clipBeat = a; ArrangeViews::clipLength = b - a; ArrangeViews::clipTrack = t;
+            }
             if (key == "x") deleteSelection();
         }
         else if (key == "v") paste(sel, pos);
-        else if (key == "e") { if (sel.empty()) return false; splitSelection(sel, pos); }
+        else if (key == "e") {
+            if (rg) {
+                auto clips = n->clips;
+                for (double b : { rg->a, rg->b }) {
+                    std::vector<ArrangeClip> out;
+                    for (auto& c : clips) {
+                        if (rg->has(c.track) && b > c.start + 0.001 && b < c.end() - 0.001) {
+                            auto l = crop(c, -1e18, b), r2 = crop(c, b, 1e18);
+                            if (l && r2) { out.push_back(*l); out.push_back(*r2); continue; }
+                        }
+                        out.push_back(c);
+                    }
+                    clips = out;
+                }
+                commit(clips);
+                select(indices(*rg, clips), rg);
+            } else { if (sel.empty()) return false; splitSelection(sel, pos); }
+        }
         else if (key == "escape") {
             auto v = view();
-            if (sel.empty() && !v.selecting && !v.cut) return false;
+            if (sel.empty() && !rg && !v.selecting && !v.cut) return false;
             ArrangeViews::set(id, [](ArrangeViewState& st) { st.selecting = false; st.cut = false; });
             select({});
         }
         else return false;
         return true;
     }
+    /// Ctrl+V: at the time selection's start (onto its first track, over what's there), else after the selected
+    /// clips, else at the playhead; the clips keep their places relative to the copied stretch
     void paste(const std::set<int>& sel, double pos) {
         auto* n = an(); if (!n || ArrangeViews::clipboard.empty()) return;
-        double first = 1e18; for (auto& [c, path] : ArrangeViews::clipboard) first = std::min(first, c.start);
-        double at = -1; for (int i : sel) at = std::max(at, n->clips[size_t(i)].end());
-        if (at < 0) at = std::max(snapped(pos, PointerInfo()), 0.0);
-        auto files = n->files; auto clips = n->clips;
+        auto rg = view().range;
+        double at; int dTrack = 0;
+        if (rg) { at = rg->a; dTrack = rg->t0 - ArrangeViews::clipTrack; }
+        else {
+            at = -1; for (int i : sel) at = std::max(at, n->clips[size_t(i)].end());
+            if (at < 0) at = std::max(snapped(pos, PointerInfo()), 0.0);
+        }
+        int top = trackCount() - 1, tLo = 1 << 20, tHi = -1;
+        std::vector<int> tracks;
+        for (auto& [c, path] : ArrangeViews::clipboard) { int t = std::clamp(c.track + dTrack, 0, top); tracks.push_back(t); tLo = std::min(tLo, t); tHi = std::max(tHi, t); }
+        ArrangeRange target { tLo, tHi, at, at + std::max(ArrangeViews::clipLength, 0.001) };
+        auto files = n->files; auto clips = removing(target, n->clips);
+        size_t before = clips.size();
         std::set<int> added;
-        for (auto& [c0, path] : ArrangeViews::clipboard) {
+        for (size_t k = 0; k < ArrangeViews::clipboard.size(); ++k) {
+            auto& [c0, path] = ArrangeViews::clipboard[k];
             if (path.isEmpty()) continue;
             auto c = c0;
             auto f = std::find(files.begin(), files.end(), path);
             if (f != files.end()) c.file = int(f - files.begin()); else { files.push_back(path); c.file = int(files.size()) - 1; }
-            c.start = at + (c0.start - first);
-            c.track = std::min(c.track, trackCount() - 1);
+            c.start = at + (c0.start - ArrangeViews::clipBeat);
+            c.track = tracks[k];
             added.insert(int(clips.size()));
             clips.push_back(c);
         }
-        if (added.empty()) return;
+        if (clips.size() == before) return;
         model.setData(id, { { ArrangeLayout::filesKey, ArrangeClip::encodeFiles(files) }, { ArrangeLayout::clipsKey, ArrangeClip::encode(clips) } });
-        select(added);
+        if (rg) select(added, target); else select(added);
     }
     void splitSelection(const std::set<int>& sel, double b) {
         auto* n = an(); if (!n) return;
@@ -1039,7 +1148,7 @@ public:
                 { "stop", { "stop", "Stops the transport; the next play starts from the beginning (or the loop's start)." } },
                 { "rec", { "record armed tracks", "Records every armed track to its own file, from the next bar (or straight away when you press play). When you stop, each take lands as a clip where it was played." } },
                 { "loop", { "loop", "Switches looping on and off. Drag on the bar ruler to set where the loop is." } },
-                { "sel", { "select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate and delete them together. A right-drag (or the top bar's select tool) draws the box too. Keys: Ctrl+D duplicate, Ctrl+A all, Ctrl+C / X / V copy / cut / paste, Ctrl+E split at the playhead, Delete, Esc." } },
+                { "sel", { "select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate and delete them together. A right-drag (or the top bar's select tool) selects a stretch of time on the tracks it covers instead: Delete, Ctrl+D / C / X / V / E then act on that stretch. Keys: Ctrl+D duplicate, Ctrl+A all, Ctrl+C / X / V copy / cut / paste, Ctrl+E split at the playhead, Delete, Esc." } },
                 { "cut", { "cut tool", "Click a clip to split it there (on the snap grid; hold Ctrl for anywhere). A double-click splits too, without the tool." } },
                 { "dup", { "duplicate", "A clip shorter than 8 seconds (or several clips): a copy right after it. A longer clip: a copy on a new track below. Right-click for the other kinds." } },
                 { "del", { "delete", "Deletes the selected clips (the Delete key does too)." } },
@@ -1182,6 +1291,8 @@ bool AppModel::arrangeDrop(const juce::String& id, const juce::Array<juce::File>
 }
 
 bool AppModel::deleteArrangeClip() {
+    // a time selection: cut that stretch out
+    if (ArrangeViews::active.isNotEmpty() && ArrangeViews::get(ArrangeViews::active).range) return arrangeShortcut("delete");
     auto id = ArrangeViews::focused;
     if (id.isEmpty()) return false;
     auto sel = ArrangeViews::get(id).selected;
@@ -1205,11 +1316,12 @@ void AppModel::arrangeInsertTrack(const juce::String& id, int t, bool copy, cons
     const int F = ArrangeLayout::trackFields;
     auto clips = n->clips;
     for (auto& c : clips) if (c.track > t) c.track += 1;
+    clips.erase(std::remove_if(clips.begin(), clips.end(), [](auto& c) { return c.track >= ArrangeLayout::tracks; }), clips.end());
+    size_t before = clips.size();
     if (copy) {
         if (only) { for (int i : *only) if (i < int(n->clips.size())) { auto c = n->clips[size_t(i)]; c.track = t + 1; clips.push_back(c); } }
         else for (auto c : n->clips) if (c.track == t) { c.track = t + 1; clips.push_back(c); }
     }
-    clips.erase(std::remove_if(clips.begin(), clips.end(), [](auto& c) { return c.track >= ArrangeLayout::tracks; }), clips.end());
     auto tracks = n->trackData;
     std::vector<float> row = copy ? std::vector<float>(tracks.begin() + t * F, tracks.begin() + t * F + F) : std::vector<float> { 1, 0, 0, 0, 0 };
     tracks.insert(tracks.begin() + (t + 1) * F, row.begin(), row.end());
@@ -1226,7 +1338,11 @@ void AppModel::arrangeInsertTrack(const juce::String& id, int t, bool copy, cons
         }
         cables = keep;
     });
-    ArrangeViews::set(id, [](ArrangeViewState& s) { s.selected.clear(); });
+    // dup / Ctrl+D on a long clip: the copy stays selected, so it can be duplicated again
+    std::set<int> sel;
+    if (only) for (size_t i = before; i < clips.size(); ++i) sel.insert(int(i));
+    ArrangeViews::set(id, [&](ArrangeViewState& s) { s.selected = sel; s.range.reset(); });
+    if (!sel.empty()) ArrangeViews::focused = id;
 }
 
 void AppModel::arrangeDeleteTrack(const juce::String& id, int t) {

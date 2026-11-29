@@ -1158,6 +1158,213 @@
     },
     {
       "aliases" : [
+        "tape machine",
+        "reel",
+        "cassette",
+        "varispeed",
+        "tape stop",
+        "wow",
+        "flutter",
+        "lofi",
+        "lo-fi",
+        "reel to reel",
+        "4-track"
+      ],
+      "bypass" : "through",
+      "category" : "Loop & Grain",
+      "inputs" : [
+        "L",
+        "R",
+        "speed",
+        "play",
+        "rec"
+      ],
+      "kind" : "tape",
+      "name" : "tape",
+      "outputs" : [
+        "L",
+        "R"
+      ],
+      "outputsAreCV" : false,
+      "params" : [
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "rec",
+          "kind" : "trigger",
+          "max" : 1,
+          "min" : 0,
+          "name" : "REC",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "play",
+          "kind" : "trigger",
+          "max" : 1,
+          "min" : 0,
+          "name" : "PLAY",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "stop",
+          "kind" : "trigger",
+          "max" : 1,
+          "min" : 0,
+          "name" : "STOP",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "rtz",
+          "kind" : "trigger",
+          "max" : 1,
+          "min" : 0,
+          "name" : "|<",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "clear",
+          "kind" : "trigger",
+          "max" : 1,
+          "min" : 0,
+          "name" : "CLR",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "speed",
+          "kind" : "continuous",
+          "max" : 2,
+          "min" : -2,
+          "name" : "speed",
+          "unit" : "x"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.40000000596046448,
+          "key" : "motor",
+          "kind" : "continuous",
+          "max" : 3,
+          "min" : 0,
+          "name" : "motor",
+          "unit" : "s"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.15000000596046448,
+          "key" : "wow",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "wow",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.15000000596046448,
+          "key" : "flutter",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "flutter",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.30000001192092896,
+          "key" : "drive",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "saturation",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.60000002384185791,
+          "key" : "quality",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "quality",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0.20000000298023224,
+          "key" : "hiss",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "hiss",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "age",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "age",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "loop",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "loop",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "level",
+          "kind" : "continuous",
+          "max" : 1.5,
+          "min" : 0,
+          "name" : "level",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "dry",
+          "kind" : "continuous",
+          "max" : 1,
+          "min" : 0,
+          "name" : "dry",
+          "unit" : "%"
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "mon",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "monitor rec",
+          "unit" : ""
+        }
+      ],
+      "polyOutputs" : [
+
+      ],
+      "summary" : "Tape machine: record or drop a file, play it at any speed (backwards too) — slower is lower and darker like real tape, with motor wind-down, wow, flutter, saturation, hiss and wear"
+    },
+    {
+      "aliases" : [
         "loop"
       ],
       "bypass" : "through",

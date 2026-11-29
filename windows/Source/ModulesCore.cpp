@@ -2,6 +2,7 @@
 #include "ModulesPlugin.h"
 #include "ModulesMIDI.h"
 #include "ModulesArrange.h"
+#include "ModulesTape.h"
 #include "Modules.h"
 
 namespace pn {
@@ -354,6 +355,7 @@ Factory factoryFor(const std::string& kind) {
     if (auto f = factoryPlugin(kind)) return f;
     if (auto f = factoryMIDI(kind)) return f;
     if (auto f = factoryArrange(kind)) return f;
+    if (auto f = factoryTape(kind)) return f;
     return nullptr;
 }
 
