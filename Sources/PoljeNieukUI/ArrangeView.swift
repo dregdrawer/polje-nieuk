@@ -17,8 +17,12 @@ struct ArrangeViewState {
     var cut = false
     var selecting = false             // the select tool: drag on empty space draws a selection band
     var band: CGRect? = nil
+    /// a selected stretch of time on tracks t0…t1 (a selection band): delete, ⌘D, ⌘C ⌘X ⌘V, ⌘E act on it
+    var range: ArrangeRange? = nil
     var version = 0
 }
+struct ArrangeRange: Equatable { var t0: Int; var t1: Int; var a: Double; var b: Double
+    func has(_ track: Int) -> Bool { track >= t0 && track <= t1 } }
 
 /// A file being dragged over a box: where it would land.
 struct ArrangeDropPreview {
@@ -41,6 +45,8 @@ struct ArrangeDropPreview {
     static func register(_ d: ArrangeDisplay) { if displays[d.id]?.d !== d { displays[d.id] = Weak(d: d) } }
     /// copied clips, with their files' paths (pasted into any arrange box)
     static var clipboard: [(ArrangeClip, String)] = []
+    /// where the copied stretch started (beat) and its first track: a paste keeps the clips' places in it
+    static var clipOrigin: (beat: Double, track: Int, length: Double) = (0, 0, 0)
     /// A key shortcut for the active arrange box: true when it used it.
     static func shortcut(_ key: String, model: AppModel) -> Bool {
         guard let id = active, model.selectedNodes.isEmpty || model.selectedNodes == [id], model.selectedCable == nil,
@@ -418,6 +424,15 @@ final class ArrangeDisplay: NativeDisplay {
                 g.fill(Path(CGRect(x: x - 0.75, y: area.minY, width: 1.5, height: area.height)),
                        with: .color(loopOn ? Theme.selected.opacity(0.8) : Theme.dim.opacity(0.5)))
             }
+            if let rg = v.range {
+                let x0 = max(geo.x(rg.a, v), geo.area.minX) + o.x, x1 = min(geo.x(rg.b, v), geo.area.maxX) + o.x
+                let ls = geo.visible.filter { rg.has($0) }
+                if x1 > x0, let f = ls.first, let l = ls.last {
+                    let q = CGRect(x: x0, y: at(geo.lane(f)).minY, width: x1 - x0, height: at(geo.lane(l)).maxY - at(geo.lane(f)).minY)
+                    g.fill(Path(q), with: .color(Theme.selected.opacity(0.16)))
+                    g.stroke(Path(q.insetBy(dx: 0.5, dy: 0.5)), with: .color(Theme.selected.opacity(0.9)), lineWidth: 1)
+                }
+            }
             if let band = v.band {
                 let q = at(band)
                 g.fill(Path(q), with: .color(Theme.selected.opacity(0.08)))
@@ -653,8 +668,8 @@ final class ArrangeDisplay: NativeDisplay {
         return j == min(i, out.count - 1) ? out : { var o = out; let x = o.remove(at: j); o.insert(x, at: min(i, o.count)); return o }()
     }
     private func commit(_ clips: [ArrangeClip]) { model.setData(id, ArrangeLayout.clipsKey, ArrangeClip.encode(clips)) }
-    private func select(_ s: Set<Int>) {
-        ArrangeViews.set(id) { $0.selected = s; if !s.isEmpty { $0.track = nil } }
+    private func select(_ s: Set<Int>, range: ArrangeRange? = nil) {
+        ArrangeViews.set(id) { $0.selected = s; $0.range = range; if !s.isEmpty || range != nil { $0.track = nil } }
         ArrangeViews.focused = s.isEmpty ? nil : id
     }
     private func redraw() { ArrangeViews.set(id) { _ in } }
@@ -745,6 +760,7 @@ final class ArrangeDisplay: NativeDisplay {
                 op = .band(s)
                 return true
             }
+            if view.range != nil { select(view.selected) }          // grabbing a clip leaves the time selection
             if !view.selected.contains(i) { select([i]) }
             if view.cut || info.clickCount == 2 { select([i]); return true }          // split on release
             switch zone {
@@ -790,9 +806,21 @@ final class ArrangeDisplay: NativeDisplay {
         case .band(let keep):
             let band = CGRect(x: min(info.start.x, p.x), y: min(info.start.y, p.y), width: abs(p.x - info.start.x), height: abs(p.y - info.start.y))
             var s = keep
-            for (i, c) in n.clips.enumerated() where geo.visible.contains(c.track) && geo.clipRect(c, v).intersects(band) { s.insert(i) }
-            ArrangeViews.set(id) { $0.band = band; $0.selected = s }
-            ArrangeViews.focused = s.isEmpty ? nil : id
+            var rg: ArrangeRange? = nil
+            if keep.isEmpty {
+                // a stretch of time on the lanes it covers (snapped to the grid), like a DAW's time selection
+                let lanes = geo.visible.filter { $0 < geo.tracks && geo.lane($0).minY < band.maxY && geo.lane($0).maxY > band.minY }
+                let a = max(snapped(geo.beat(band.minX, v), info), 0), b = snapped(geo.beat(band.maxX, v), info)
+                if let t0 = lanes.first, let t1 = lanes.last, b - a > 0.001 {
+                    let range = ArrangeRange(t0: t0, t1: t1, a: a, b: b)
+                    rg = range
+                    for (i, c) in n.clips.enumerated() where range.has(c.track) && c.end > a && c.start < b { s.insert(i) }
+                }
+            } else {
+                for (i, c) in n.clips.enumerated() where geo.visible.contains(c.track) && geo.clipRect(c, v).intersects(band) { s.insert(i) }
+            }
+            ArrangeViews.set(id) { $0.band = rg == nil ? band : nil; $0.selected = s; $0.range = rg; if rg != nil { $0.track = nil } }
+            ArrangeViews.focused = s.isEmpty && rg == nil ? nil : id
             return
         case .trimL(let i, let c):
             let earliest = c.start - c.offset / cs(c)
@@ -1064,6 +1092,7 @@ final class ArrangeDisplay: NativeDisplay {
     }
     /// dup: one clip shorter than 8 seconds (or several): copies right after; one longer clip: a copy on a new track below.
     private func duplicateSelection() {
+        if view.range != nil { duplicateRange(); return }
         guard let n = an else { return }
         let sel = view.selected.filter { $0 < n.clips.count }.sorted()
         guard !sel.isEmpty else { return }
@@ -1075,6 +1104,7 @@ final class ArrangeDisplay: NativeDisplay {
         }
     }
     private func deleteSelection() {
+        if let rg = view.range, let n = an { commit(removing(rg, from: n.clips)); select([], range: rg); return }
         guard let n = an else { return }
         let sel = view.selected
         commit(n.clips.enumerated().filter { !sel.contains($0.offset) }.map(\.element))
@@ -1108,50 +1138,110 @@ final class ArrangeDisplay: NativeDisplay {
 
     // MARK: key shortcuts
 
+    /// The clips with the stretch a…b on tracks t0…t1 cut out of them.
+    private func removing(_ rg: ArrangeRange, from clips: [ArrangeClip]) -> [ArrangeClip] {
+        var out: [ArrangeClip] = []
+        for c in clips {
+            guard rg.has(c.track), c.end > rg.a, c.start < rg.b else { out.append(c); continue }
+            if let l = crop(c, -.infinity, rg.a) { out.append(l) }
+            if let r = crop(c, rg.b, .infinity) { out.append(r) }
+        }
+        return out
+    }
+    /// The parts of clips inside the stretch.
+    private func pieces(_ rg: ArrangeRange, of clips: [ArrangeClip]) -> [ArrangeClip] {
+        clips.filter { rg.has($0.track) }.compactMap { crop($0, rg.a, rg.b) }
+    }
+    private func indices(_ rg: ArrangeRange, _ clips: [ArrangeClip]) -> Set<Int> {
+        Set(clips.indices.filter { rg.has(clips[$0].track) && clips[$0].end > rg.a + 0.0001 && clips[$0].start < rg.b - 0.0001 })
+    }
+    /// ⌘D / dup with a time selection: the stretch is copied right after itself (over what was there).
+    private func duplicateRange() {
+        guard let n = an, let rg = view.range else { return }
+        let len = rg.b - rg.a
+        let moved = pieces(rg, of: n.clips).map { c -> ArrangeClip in var c = c; c.start += len; return c }
+        let next = ArrangeRange(t0: rg.t0, t1: rg.t1, a: rg.b, b: rg.b + len)
+        let clips = removing(next, from: n.clips) + moved
+        commit(clips)
+        select(indices(next, clips), range: next)
+    }
+    private func copyRange(_ rg: ArrangeRange) {
+        guard let n = an else { return }
+        ArrangeViews.clipboard = pieces(rg, of: n.clips).map { ($0, $0.file < n.files.count ? n.files[$0.file] : "") }
+        ArrangeViews.clipOrigin = (rg.a, rg.t0, rg.b - rg.a)
+    }
+
     func shortcut(_ key: String) -> Bool {
         guard let n = an else { return false }
         let sel = view.selected.filter { $0 < n.clips.count }
+        let rg = view.range
         switch key {
-        case "d":                                              // ⌘D: duplicate the selected clips
-            guard !sel.isEmpty else { return false }
+        case "delete":
+            guard rg != nil || !sel.isEmpty else { return false }
+            deleteSelection()
+        case "d":                                              // ⌘D: duplicate the time selection / the selected clips
+            guard rg != nil || !sel.isEmpty else { return false }
             duplicateSelection()
         case "a":                                              // ⌘A: every clip
             guard !n.clips.isEmpty else { return false }
             select(Set(n.clips.indices))
         case "c", "x":                                         // ⌘C / ⌘X
-            guard !sel.isEmpty else { return false }
-            ArrangeViews.clipboard = sel.sorted().map { (n.clips[$0], n.clips[$0].file < n.files.count ? n.files[n.clips[$0].file] : "") }
+            if let rg { copyRange(rg) } else {
+                guard !sel.isEmpty else { return false }
+                ArrangeViews.clipboard = sel.sorted().map { (n.clips[$0], n.clips[$0].file < n.files.count ? n.files[n.clips[$0].file] : "") }
+                let a = sel.map { n.clips[$0].start }.min() ?? 0, b = sel.map { n.clips[$0].end }.max() ?? 0
+                ArrangeViews.clipOrigin = (a, sel.map { n.clips[$0].track }.min() ?? 0, b - a)
+            }
             if key == "x" { deleteSelection() }
         case "v":                                              // ⌘V: after the selection, or at the playhead
             paste()
-        case "e":                                              // ⌘E: split the selected clips at the playhead
-            guard !sel.isEmpty else { return false }
-            splitSelection(at: Double(n.readouts[ArrangeLayout.posSlot]))
+        case "e":                                              // ⌘E: split at the time selection's edges / the playhead
+            if let rg {
+                var clips = n.clips
+                for b in [rg.a, rg.b] {
+                    clips = clips.flatMap { c -> [ArrangeClip] in
+                        guard rg.has(c.track), b > c.start + 0.001, b < c.end - 0.001, let l = crop(c, -.infinity, b), let r = crop(c, b, .infinity) else { return [c] }
+                        return [l, r]
+                    }
+                }
+                commit(clips)
+                select(indices(rg, clips), range: rg)
+            } else {
+                guard !sel.isEmpty else { return false }
+                splitSelection(at: Double(n.readouts[ArrangeLayout.posSlot]))
+            }
         case "escape":
-            guard !sel.isEmpty || view.selecting || view.cut else { return false }
+            guard !sel.isEmpty || rg != nil || view.selecting || view.cut else { return false }
             ArrangeViews.set(id) { $0.selecting = false; $0.cut = false }
             select([])
         default: return false
         }
         return true
     }
+    /// ⌘V: at the time selection's start (onto its first track, over what's there), else after the selected
+    /// clips, else at the playhead. The clips keep their places relative to the copied stretch.
     private func paste() {
         guard let n = an, !ArrangeViews.clipboard.isEmpty else { return }
         let sel = view.selected.filter { $0 < n.clips.count }
-        let first = ArrangeViews.clipboard.map(\.0.start).min() ?? 0
-        let at = sel.map { n.clips[$0].end }.max() ?? max(snapped(Double(n.readouts[ArrangeLayout.posSlot]), PointerInfo()), 0)
-        var files = n.files, clips = n.clips
+        let o = ArrangeViews.clipOrigin
         let top = trackCount - 1
-        for (c0, path) in ArrangeViews.clipboard where !path.isEmpty {
+        let at: Double, dTrack: Int
+        if let rg = view.range { at = rg.a; dTrack = rg.t0 - o.track }
+        else { at = sel.map { n.clips[$0].end }.max() ?? max(snapped(Double(n.readouts[ArrangeLayout.posSlot]), PointerInfo()), 0); dTrack = 0 }
+        let tracks = ArrangeViews.clipboard.map { min(max($0.0.track + dTrack, 0), top) }
+        let target = ArrangeRange(t0: tracks.min() ?? 0, t1: tracks.max() ?? 0, a: at, b: at + max(o.length, 0.001))
+        var files = n.files, clips = removing(target, from: n.clips)
+        let before = clips.count
+        for ((c0, path), t) in zip(ArrangeViews.clipboard, tracks) where !path.isEmpty {
             var c = c0
             if let k = files.firstIndex(of: path) { c.file = k } else { files.append(path); c.file = files.count - 1 }
-            c.start = at + (c0.start - first)
-            c.track = min(c.track, top)
+            c.start = at + (c0.start - o.beat)
+            c.track = t
             clips.append(c)
         }
-        guard clips.count > n.clips.count else { return }
+        guard clips.count > before else { return }
         model.setData(id, [ArrangeLayout.filesKey: ArrangeClip.encodeFiles(files), ArrangeLayout.clipsKey: ArrangeClip.encode(clips)])
-        select(Set(n.clips.count..<clips.count))
+        if view.range != nil { select(Set(before..<clips.count), range: target) } else { select(Set(before..<clips.count)) }
     }
     private func splitSelection(at b: Double) {
         guard let n = an else { return }
@@ -1353,6 +1443,8 @@ extension AppModel {
 
     /// The delete key: the selected clip of the arrange box last clicked (unless other boxes are selected).
     func deleteArrangeClip() -> Bool {
+        // a time selection: cut that stretch out
+        if let a = ArrangeViews.active, ArrangeViews.get(a).range != nil { return ArrangeViews.shortcut("delete", model: self) }
         guard let id = ArrangeViews.focused, case let sel = ArrangeViews.get(id).selected, !sel.isEmpty,
               selectedNodes.isEmpty || selectedNodes == [id], selectedCable == nil,
               let n = host.node(id) as? ArrangeNode else { return false }
