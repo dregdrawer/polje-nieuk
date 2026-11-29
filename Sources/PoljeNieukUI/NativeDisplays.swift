@@ -53,6 +53,7 @@ import PoljeNieukCore
         case "plugin": return PluginDisplay(model: model, node: node, spec: spec)
         case "midi": return MIDIBoxDisplay(model: model, node: node, spec: spec)
         case "arrange": return ArrangeDisplay(model: model, node: node, spec: spec)
+        case "tape": return TapeDisplay(model: model, node: node, spec: spec)
         case "comp": return CompDisplay(model: model, node: node, spec: spec)
         case "lfo": return LFODisplay(model: model, node: node, spec: spec)
         case "chord": return ChordDisplay(model: model, node: node, spec: spec)

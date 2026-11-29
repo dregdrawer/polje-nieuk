@@ -1733,7 +1733,7 @@ public final class AppModel: ObservableObject {
             seenVersion[ObjectIdentifier(dsp)] = b.contentVersion
             let url = sampleURL(n.id)
             guard FileManager.default.fileExists(atPath: url.path),
-                  let audio = try? AudioFiles.read(url, sampleRate: host.sampleRate, maxSeconds: 120) else { continue }
+                  let audio = try? AudioFiles.read(url, sampleRate: host.sampleRate, maxSeconds: Double(b.bufferCapacity) / host.sampleRate) else { continue }
             b.load(audio)
             (dsp as? SamplerNode)?.analyze()
             seenVersion[ObjectIdentifier(dsp)] = b.contentVersion

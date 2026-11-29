@@ -172,6 +172,19 @@ if CommandLine.arguments.contains("--midi") {
 
 // `selftest --arrange`: clips play where they sit (with fades and crossfades), and a multitrack take
 // records each armed track to its own file and comes back as clips.
+if let i = CommandLine.arguments.firstIndex(of: "--tape-png"), i + 1 < CommandLine.arguments.count {
+    let sr = 48000.0
+    var p = Patch(); let t = PatchNode(kind: "tape", x: 0, y: 0, params: ["speed": 0.8]); p.nodes = [t]
+    let h = GraphHost(sampleRate: sr); h.load(p); h.prepareForStart()
+    let n = h.node(t.id)!
+    (n as! SampleBufferNode).load(StereoAudio(left: (0..<Int(sr * 40)).map { Float(Foundation.sin(Double($0) * 0.05)) * 0.4 }))
+    n.base[1] = 1
+    let ins = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); ins[0] = .allocate(capacity: 64); ins[0].update(repeating: 0, count: 64)
+    let outs = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); outs[0] = .allocate(capacity: 64)
+    for _ in 0..<(Int(sr * 12) / 64) { h.process(frames: 64, inputs: ins, inputCount: 1, outputs: outs, outputCount: 1) }
+    MainActor.assumeIsolated { TapePreview.png(n, width: 300, height: 150, to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
+    exit(0)
+}
 if CommandLine.arguments.contains("--arrange") {
     debugStatus = true
     var ok = true
@@ -598,6 +611,53 @@ print("Looper monitoring")
 let mon = runModule("looper", params: ["quant": 0], input: sine(300, 0.5),
                     every: { b, n in if b == 10 { n.base[0] = 1 } })
 check(abs(mon.outs[0][Int(sr * 0.3)] - sine(300, 0.5)[Int(sr * 0.3)]) < 1e-5, "input is heard while recording (monitor on, dry 0)")
+
+print("Tape")
+let tapeClean: [String: Float] = ["wow": 0, "flutter": 0, "hiss": 0, "age": 0, "drive": 0, "quality": 1, "motor": 0]
+func tapeRun(_ p: [String: Float], _ audio: [Float], seconds: Double, every: ((Int, DSPNode) -> Void)? = nil) -> [Float] {
+    let r = runModule("tape", params: tapeClean.merging(p) { $1 }, input: [Float](repeating: 0, count: Int(sr * seconds)),
+                      setup: { n in (n as! SampleBufferNode).load(StereoAudio(left: audio)); n.base[1] = 1 }, every: every)
+    return withExtendedLifetime(r.node) { r.outs[0] }
+}
+let tapeIn = sine(1000, 3, 0.25)
+let tOne = tapeRun([:], tapeIn, seconds: 2)
+let tOneHz = zeroCrossFreq(Array(tOne[24000..<72000]))
+check(abs(tOneHz - 1000) < 3, "speed 1: a 1 kHz tone stays at 1 kHz (\(Int(tOneHz)) Hz)")
+let tLevel = rms(tOne[24000..<72000]) / rms(tapeIn[24000..<72000])
+check(abs(tLevel - 1) < 0.2, "speed 1, no saturation: the same level (×\(String(format: "%.2f", tLevel)))")
+let tHalf = tapeRun(["speed": 0.5], tapeIn, seconds: 2)
+let tHalfHz = zeroCrossFreq(Array(tHalf[24000..<72000]))
+check(abs(tHalfHz - 500) < 3, "speed 0.5: an octave lower (\(Int(tHalfHz)) Hz)")
+let tRev = tapeRun(["speed": -1], tapeIn, seconds: 2)
+check(abs(zeroCrossFreq(Array(tRev[24000..<72000])) - 1000) < 3 && rms(tRev[24000..<72000]) > 0.1, "speed -1: plays backwards (from the end, looping)")
+let tAlias = tapeRun(["speed": 2], sine(15000, 3, 0.25), seconds: 1)
+let aliasRMS = rms(tAlias[12000..<44000])
+check(aliasRMS < 0.005, "speed 2: a 15 kHz tone (would be 30 kHz) is filtered out, not folded back (rms \(String(format: "%.5f", aliasRMS)))")
+// the tape's own tone moves with the speed: an 8 kHz tone at speed 1 loses as much as the same tape at 0.5 (now 4 kHz)
+let hfIn = sine(8000, 3, 0.25)
+let hf1 = rms(tapeRun(["quality": 0.3], hfIn, seconds: 2)[24000..<72000]), hf05 = rms(tapeRun(["quality": 0.3, "speed": 0.5], hfIn, seconds: 2)[24000..<72000])
+check(hf1 < 0.13 && abs(hf05 / hf1 - 1) < 0.25, "slower tape is darker: the high-frequency loss moves down with the speed (\(String(format: "%.3f / %.3f", hf1, hf05)))")
+var tSpeeds: [Float] = []
+_ = tapeRun(["motor": 0.5], sine(200, 3), seconds: 2, every: { b, n in if b == 750 { n.base[2] = 1 }; tSpeeds.append(n.readouts[2]) })
+check(abs(tSpeeds[740] - 1) < 0.02 && abs(tSpeeds[750 + 187] - 0.5) < 0.1 && abs(tSpeeds[750 + 450]) < 0.01,
+      "STOP winds the motor down over the motor time (\(String(format: "%.2f → %.2f → %.2f", tSpeeds[740], tSpeeds[937], tSpeeds[1200])))")
+let tRec = runModule("tape", params: tapeClean, input: sine(440, 4, 0.25), every: { b, n in
+    if b == 10 { n.base[0] = 1 }                       // REC (starts the tape)
+    if b == 760 { n.base[2] = 1 }                      // STOP after about 1 s
+    if b == 770 { n.base[3] = 1; n.base[1] = 1 }       // back to the start, PLAY
+})
+let recLen = withExtendedLifetime(tRec.node) { (tRec.node as! SampleBufferNode).snapshot().count }
+let recHz = zeroCrossFreq(Array(tRec.outs[0][Int(sr * 2.2)..<Int(sr * 2.8)]))
+check(abs(Double(recLen) / sr - 1) < 0.05 && abs(recHz - 440) < 3, "records onto the tape and plays it back (\(String(format: "%.2f", Double(recLen) / sr)) s, \(Int(recHz)) Hz)")
+let tHalfRec = runModule("tape", params: tapeClean.merging(["speed": 0.5]) { $1 }, input: sine(440, 4, 0.25), every: { b, n in
+    if b == 10 { n.base[0] = 1 }
+    if b == 760 { n.base[2] = 1 }
+    if b == 770 { n.base[3] = 1; n.base[1] = 1; n.base[5] = 1 }   // play it back at speed 1
+})
+let halfTape = withExtendedLifetime(tHalfRec.node) { (tHalfRec.node as! SampleBufferNode).snapshot().left }
+let halfRecHz = halfTape.count > 20000 ? zeroCrossFreq(Array(halfTape[2000..<(halfTape.count - 2000)])) : 0
+check(abs(halfRecHz - 880) < 4 && abs(Double(halfTape.count) / sr - 0.5) < 0.03,
+      "recorded at half speed: half as much tape, an octave up at normal speed (\(Int(halfRecHz)) Hz)")
 
 print("Sampler PLAY synced to the clock")
 // a 2.4 s loop (not a whole number of beats at 120 BPM) should be stretched to 4 beats = 2.0 s

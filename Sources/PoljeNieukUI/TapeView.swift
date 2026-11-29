@@ -1,0 +1,199 @@
+import SwiftUI
+import QuartzCore
+import PoljeNieukCore
+
+/// tape: two reels that turn with the tape (its speed, direction, wow and flutter), their packs growing and
+/// shrinking as it winds across, the tape running past a guide, the head and the capstan, a VU needle,
+/// and the position bar (click or drag to move the tape).
+@MainActor enum TapeReels {
+    struct State { var a = 0.0, b = 0.0, c = 0.0, t: CFTimeInterval = 0, vu = 0.0 }
+    static var state: [UUID: State] = [:]
+}
+
+final class TapeDisplay: NativeDisplay {
+    private func deck(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: r.minY + 2, width: r.width, height: r.height - 2 - 22) }
+    private func strip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: r.maxY - 20, width: r.width, height: 18) }
+    private static let label: CGFloat = 46
+    private func track(_ r: CGRect) -> CGRect { let s = strip(r); return CGRect(x: s.minX + Self.label, y: s.minY, width: s.width - 2 * Self.label, height: s.height) }
+
+    override func parts(_ r: CGRect) -> [LivePart] {
+        guard let d = dsp else { return [] }
+        let nid = id
+        let reels = part("tape", deck(r), smooth: true, signature: {
+            let v = d.readouts[TapeLayout.speedSlot], lv = d.readouts[TapeLayout.levelSlot], st = d.readouts[TapeLayout.stateSlot]
+            // moving (or the needle still falling, or the REC light blinking): every frame; still: one picture
+            if abs(v) > 0.0002 || lv > 0.0005 || st > 1.5 { return Int(CACurrentMediaTime() * 240) }
+            return LiveSig.q(d.readouts[TapeLayout.posSlot], 20) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7 &+ Int(st) &* 131
+        }) { g, size in TapeDisplay.drawDeck(g, size, d, nid) }
+        let bar = part("tapebar", strip(r), signature: {
+            LiveSig.q(d.readouts[TapeLayout.posSlot], 200) &+ LiveSig.q(d.readouts[TapeLayout.lengthSlot], 20) &* 7
+        }) { g, size in TapeDisplay.drawStrip(g, size, d) }
+        return [reels, bar]
+    }
+
+    private static func time(_ s: Double) -> String {
+        let t = max(s, 0)
+        return String(format: "%d:%04.1f", Int(t / 60), t.truncatingRemainder(dividingBy: 60))
+    }
+    private static let brown = Color(red: 0.42, green: 0.27, blue: 0.17)
+    private static let brownEdge = Color(red: 0.55, green: 0.37, blue: 0.24)
+
+    private static func circle(_ c: CGPoint, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
+
+    /// Where a line from `p` touches the circle (c, r) — the lower of the two tangent points.
+    private static func tangent(from p: CGPoint, _ c: CGPoint, _ r: CGFloat) -> CGPoint {
+        let dx = p.x - c.x, dy = p.y - c.y, d = max(hypot(dx, dy), r + 0.01)
+        let th = atan2(dy, dx), ph = acos(r / d)
+        let a = CGPoint(x: c.x + r * cos(th + ph), y: c.y + r * sin(th + ph))
+        let b = CGPoint(x: c.x + r * cos(th - ph), y: c.y + r * sin(th - ph))
+        return a.y > b.y ? a : b
+    }
+
+    static func drawDeck(_ g: LiveGC, _ size: CGSize, _ d: DSPNode, _ id: UUID) {
+        let w = size.width, h = size.height
+        let pos = Double(d.readouts[TapeLayout.posSlot]), len = Double(d.readouts[TapeLayout.lengthSlot])
+        let v = Double(d.readouts[TapeLayout.speedSlot]), st = Int(d.readouts[TapeLayout.stateSlot])
+        let level = Double(d.readouts[TapeLayout.levelSlot])
+        var s = TapeReels.state[id] ?? .init()
+        let now = CACurrentMediaTime()
+        let dt = s.t == 0 ? 0 : min(now - s.t, 0.1)
+        s.t = now
+
+        let R = max(min(h * 0.40, w * 0.19), 8)
+        let hub = R * 0.27, full = R * 0.93
+        let cy = h * 0.42
+        let c1 = CGPoint(x: w * 0.27, y: cy), c2 = CGPoint(x: w * 0.73, y: cy)
+        // how much tape is on each reel: the whole reel holds a bit more than what's on it (at least a minute)
+        let reel = max(len * 1.15, 60)
+        let f = min(max(pos / reel, 0), 1)
+        let r1 = CGFloat((Double(hub * hub) + (1 - f) * Double(full * full - hub * hub)).squareRoot())
+        let r2 = CGFloat((Double(hub * hub) + f * Double(full * full - hub * hub)).squareRoot())
+        // the tape moves 70 points a second at 1×: each reel turns as fast as its pack's size allows
+        let lin = 70 * v * dt
+        s.a += lin / Double(r1); s.b += lin / Double(r2); s.c += lin / 4.5
+        s.vu += (min(level, 1.6) - s.vu) * min(dt * 10, 1)
+        TapeReels.state[id] = s
+
+        // the tape path: left pack → guide → head → capstan → right pack
+        let baseY = h - 9
+        let guide = CGPoint(x: w * 0.38, y: baseY), head = CGPoint(x: w * 0.5, y: baseY), cap = CGPoint(x: w * 0.62, y: baseY)
+        var tape = Path()
+        tape.move(to: tangent(from: guide, c1, r1))
+        tape.addLine(to: guide); tape.addLine(to: head); tape.addLine(to: cap)
+        tape.addLine(to: tangent(from: cap, c2, r2))
+        g.stroke(tape, with: .color(brownEdge), lineWidth: 1.6)
+
+        for (c, rp, ang) in [(c1, r1, s.a), (c2, r2, s.b)] {
+            let a = -ang                                    // forward: both reels turn anticlockwise
+            g.fill(circle(c, R), with: .color(Theme.row))
+            g.fill(circle(c, rp), with: .color(brown))
+            g.stroke(circle(c, rp - 0.5), with: .color(brownEdge), lineWidth: 1)
+            g.stroke(circle(c, R), with: .color(Theme.border), lineWidth: 1.2)
+            // the flange's three windows, turning
+            for k in 0..<3 {
+                let t = a + Double(k) * 2 * .pi / 3
+                let wc = CGPoint(x: c.x + R * 0.6 * CGFloat(cos(t)), y: c.y + R * 0.6 * CGFloat(sin(t)))
+                g.stroke(circle(wc, R * 0.25), with: .color(Theme.border.opacity(0.9)), lineWidth: 1)
+            }
+            g.fill(circle(c, hub), with: .color(Theme.box))
+            g.stroke(circle(c, hub), with: .color(Theme.dim), lineWidth: 1)
+            var teeth = Path()
+            for k in 0..<3 {
+                let t = a + Double(k) * 2 * .pi / 3 + .pi / 3
+                teeth.move(to: CGPoint(x: c.x + hub * 0.35 * CGFloat(cos(t)), y: c.y + hub * 0.35 * CGFloat(sin(t))))
+                teeth.addLine(to: CGPoint(x: c.x + hub * 0.9 * CGFloat(cos(t)), y: c.y + hub * 0.9 * CGFloat(sin(t))))
+            }
+            g.stroke(teeth, with: .color(Theme.dim), lineWidth: 1.6)
+        }
+        // guide, head, capstan and pinch roller
+        g.fill(circle(guide, 3), with: .color(Theme.fill))
+        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y - 1, width: 16, height: 8), cornerRadius: 2),
+               with: .color(st == 2 ? Theme.rec : Theme.dim))
+        g.fill(circle(cap, 2.5), with: .color(Theme.text))
+        let roller = CGPoint(x: cap.x, y: cap.y + 5.5)
+        g.stroke(circle(roller, 4.5), with: .color(Theme.dim), lineWidth: 1)
+        var mark = Path()
+        mark.move(to: roller)
+        mark.addLine(to: CGPoint(x: roller.x + 4 * CGFloat(cos(s.c)), y: roller.y + 4 * CGFloat(sin(s.c))))
+        g.stroke(mark, with: .color(Theme.dim), lineWidth: 1)
+
+        // VU needle between the reels
+        let vr = max(min((w * 0.46 - 2 * R) / 2 - 4, R * 0.45), 7), vc = CGPoint(x: w * 0.5, y: cy + vr * 0.4)
+        let db = 20 * log10(max(s.vu, 1e-4))
+        let frac = min(max((db + 30) / 33, 0), 1)          // −30 … +3 dB
+        let a0 = Double.pi * 1.2, a1 = Double.pi * 1.8
+        var arc = Path(); arc.addArc(center: vc, radius: vr, startAngle: .radians(a0), endAngle: .radians(a0 + (a1 - a0) * 0.9), clockwise: false)
+        g.stroke(arc, with: .color(Theme.faint), lineWidth: 1.5)
+        var red = Path(); red.addArc(center: vc, radius: vr, startAngle: .radians(a0 + (a1 - a0) * 0.9), endAngle: .radians(a1), clockwise: false)
+        g.stroke(red, with: .color(Theme.rec.opacity(0.8)), lineWidth: 1.5)
+        let na = a0 + (a1 - a0) * frac
+        var needle = Path()
+        needle.move(to: vc)
+        needle.addLine(to: CGPoint(x: vc.x + (vr + 2) * CGFloat(cos(na)), y: vc.y + (vr + 2) * CGFloat(sin(na))))
+        g.stroke(needle, with: .color(Theme.text), lineWidth: 1)
+        g.draw(LiveText(String(format: "%.2f×", v), size: 8, color: abs(v) > 0.001 ? Theme.text : Theme.dim), at: CGPoint(x: vc.x, y: vc.y + 8))
+        if st == 2 && Int(now * 2.5) % 2 == 0 {
+            g.fill(circle(CGPoint(x: 8, y: 8), 3.5), with: .color(Theme.rec))
+        }
+    }
+
+    static func drawStrip(_ g: LiveGC, _ size: CGSize, _ d: DSPNode) {
+        let pos = Double(d.readouts[TapeLayout.posSlot]), len = Double(d.readouts[TapeLayout.lengthSlot])
+        let st = Int(d.readouts[TapeLayout.stateSlot])
+        let midY = size.height / 2
+        if len <= 0 && st != 2 {
+            g.draw(LiveText("drop an audio file here or press REC", size: 8, color: Theme.dim), at: CGPoint(x: size.width / 2, y: midY))
+            return
+        }
+        g.draw(LiveText(time(pos), size: 9, color: Theme.text), at: CGPoint(x: 4, y: midY), anchor: .leading)
+        g.draw(LiveText(time(len), size: 9, color: Theme.dim), at: CGPoint(x: size.width - 4, y: midY), anchor: .trailing)
+        let bar = CGRect(x: label, y: midY - 3, width: size.width - 2 * label, height: 6)
+        g.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(Theme.row))
+        let f = len > 0 ? CGFloat(min(max(pos / len, 0), 1)) : 0
+        g.fill(Path(roundedRect: CGRect(x: bar.minX, y: bar.minY, width: bar.width * f, height: bar.height), cornerRadius: 3),
+               with: .color(st == 2 ? Theme.rec.opacity(0.7) : Theme.fill))
+        g.fill(Path(CGRect(x: bar.minX + bar.width * f - 0.75, y: bar.minY - 3, width: 1.5, height: bar.height + 6)), with: .color(Theme.text))
+    }
+
+    // MARK: moving the tape
+
+    private func seek(_ p: CGPoint, _ r: CGRect) {
+        guard let d = dsp, let t = d as? TapeTransport else { return }
+        let len = Double(d.readouts[TapeLayout.lengthSlot])
+        guard len > 0 else { return }
+        let tr = track(r)
+        t.seekRequest = Double(min(max((p.x - tr.minX) / max(tr.width, 1), 0), 1)) * len
+    }
+    override func press(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) -> Bool {
+        guard track(r).insetBy(dx: -4, dy: 0).contains(p) else { return false }
+        seek(p, r)
+        return true
+    }
+    override func drag(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) { seek(p, r) }
+
+    override func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? {
+        if strip(r).contains(p) { return ("position", "Where the tape is, and how long what's on it lasts. Click or drag along the bar to move the tape there.") }
+        if deck(r).contains(p) {
+            return ("tape", "The tape: the reels turn with its speed and direction — wow and flutter too — and it winds from the left reel to the right. The needle is the output level. Drop an audio file on the box (or a recording from rec) to put it on the tape, or press REC to record what comes in.")
+        }
+        return nil
+    }
+}
+
+/// selftest --tape-png: the deck drawn to a picture (checks the drawing without the app).
+public enum TapePreview {
+    @MainActor public static func png(_ d: DSPNode, width: Int, height: Int, to url: URL) {
+        let scale = 2
+        guard let ctx = CGContext(data: nil, width: width * scale, height: height * scale, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.setFillColor(CGColor(gray: 0.055, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: width * scale, height: height * scale))
+        ctx.translateBy(x: 0, y: CGFloat(height * scale)); ctx.scaleBy(x: CGFloat(scale), y: -CGFloat(scale))
+        let g = LiveGC(cg: ctx)
+        let id = UUID()
+        for _ in 0..<3 { TapeDisplay.drawDeck(g, CGSize(width: width, height: height - 22), d, id); usleep(20_000) }
+        ctx.translateBy(x: 0, y: CGFloat(height - 20))
+        TapeDisplay.drawStrip(g, CGSize(width: width, height: 18), d)
+        guard let img = ctx.makeImage(), let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, img, nil); CGImageDestinationFinalize(dest)
+    }
+}

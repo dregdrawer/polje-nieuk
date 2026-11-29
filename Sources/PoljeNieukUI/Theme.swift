@@ -112,7 +112,7 @@ enum BoxLayout {
     static func width(_ kind: String) -> CGFloat {
         switch kind {
         case "in", "out": return 132
-        case "looper", "sampler": return 300
+        case "looper", "sampler", "tape": return 300
         case "stretch": return 280
         case "peq": return 320
         case "keys": return 300
@@ -221,7 +221,7 @@ enum BoxLayout {
 
     static func hasReadout(_ kind: String) -> Bool {
         ["clock", "looper", "grain", "rec", "comp", "limit", "repeat", "gain", "mix", "smix",
-         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange"].contains(kind)
+         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "tape"].contains(kind)
     }
 
     /// Height of the live area under the ports (waveforms and curves are taller).
@@ -229,6 +229,7 @@ enum BoxLayout {
         switch kind {
         case "rec": return 48 + 12 * 15 + 2     // REC / time, "open file location", the 12 newest recordings
         case "looper", "stretch": return 104
+        case "tape": return 150
         case "sampler": return 122
         case "peq": return 150
         case "keys": return 72
