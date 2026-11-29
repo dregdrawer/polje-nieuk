@@ -44,6 +44,9 @@ public:
     virtual void drag(Pt, Rect, const PointerInfo&) {}
     virtual void release(Pt, Rect, const PointerInfo&) {}
     virtual std::optional<std::vector<MenuItem>> menu(Pt, Rect) { return std::nullopt; }
+    /// a right-button press here goes to press / drag / release (info.right); a right-click that doesn't move
+    /// still opens menu() on release (arrange: right-drag draws a selection band)
+    virtual bool rightDrags(Pt, Rect) { return false; }
     virtual std::optional<int> pad(Pt, Rect) { return std::nullopt; }
     /// help mode: what the part of the display under the pointer does (title, explanation)
     virtual std::optional<std::pair<juce::String, juce::String>> help(Pt, Rect) { return std::nullopt; }
@@ -75,6 +78,7 @@ void addPluginList(juce::PopupMenu& menu, AppModel& m, const juce::String& curre
 std::unique_ptr<NativeDisplay> makePluginDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
 std::unique_ptr<NativeDisplay> makeMIDIDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
 std::unique_ptr<NativeDisplay> makeArrangeDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
+void arrangeDeactivate();     // a click on the canvas: arrange key shortcuts stop
 void startArrange(AppModel& m);
 void startMIDI();
 void addMIDIBarMenu(juce::PopupMenu& m);

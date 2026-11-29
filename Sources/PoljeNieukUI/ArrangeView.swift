@@ -34,6 +34,19 @@ struct ArrangeDropPreview {
     static var preview: [UUID: ArrangeDropPreview] = [:]
     /// the box whose clip was clicked last (the delete key deletes that clip)
     static var focused: UUID?
+    /// the arrange box clicked last (its key shortcuts: ⌘D ⌘A ⌘C ⌘X ⌘V ⌘E, Esc); a click on the canvas clears it
+    static var active: UUID?
+    private struct Weak { weak var d: ArrangeDisplay? }
+    private static var displays: [UUID: Weak] = [:]
+    static func register(_ d: ArrangeDisplay) { if displays[d.id]?.d !== d { displays[d.id] = Weak(d: d) } }
+    /// copied clips, with their files' paths (pasted into any arrange box)
+    static var clipboard: [(ArrangeClip, String)] = []
+    /// A key shortcut for the active arrange box: true when it used it.
+    static func shortcut(_ key: String, model: AppModel) -> Bool {
+        guard let id = active, model.selectedNodes.isEmpty || model.selectedNodes == [id], model.selectedCable == nil,
+              let d = displays[id]?.d else { return false }
+        return d.shortcut(key)
+    }
     /// Being zoomed / scrolled right now (until this time): the waveforms come from a picture taken when it
     /// started, stretched into place — drawing them afresh every frame was what a fast zoom cost.
     static var movingUntil: [UUID: CFTimeInterval] = [:]
@@ -57,10 +70,18 @@ struct ArrangeDropPreview {
         Ticker.shared.refreshSoon(id)               // redraw now, not at the next (slow) tick
     }
 
-    /// Grid lines: the finest of 1/32 notes … bars that stays at least 14 points apart.
+    /// Grid lines: the finest power-of-two step (1/256 notes … 16 bars) that stays at least 14 points apart.
+    /// Half of it fades in as it opens up (gridFade), so the grid keeps getting finer as you zoom.
     static func gridStep(_ ppb: CGFloat) -> Double {
-        for step in [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32] where CGFloat(step) * ppb >= 14 { return step }
-        return 64
+        var step = 1.0 / 64
+        while CGFloat(step) * ppb < 14 && step < 64 { step *= 2 }
+        return step
+    }
+    /// How visible the lines halfway between grid lines are: 0 at 7 points apart, 1 at 14.
+    static func gridFade(_ ppb: CGFloat) -> CGFloat {
+        let step = gridStep(ppb)
+        guard step > 1.0 / 64 else { return 0 }
+        return min(max((CGFloat(step / 2) * ppb - 7) / 7, 0), 1)
     }
     /// The snap (beats) for a box: its snap row, "auto" = the grid.
     static func snap(_ node: PatchNode, _ ppb: CGFloat) -> Double {
@@ -153,6 +174,7 @@ final class ArrangeDisplay: NativeDisplay {
     // MARK: drawing
 
     override func parts(_ r: CGRect) -> [LivePart] {
+        ArrangeViews.register(self)
         let geo = ArrangeGeo(r, node)
         // the waveforms, grid and ruler: redrawn only when clips, zoom or scroll change (they're the costly part)
         let main = part("arrange", r, sticky: true, signature: { [weak self] in
@@ -237,16 +259,19 @@ final class ArrangeDisplay: NativeDisplay {
         let barPx = 4 * v.ppb
         let labelEvery = barPx >= 40 ? 1 : (barPx >= 20 ? 2 : (barPx >= 10 ? 4 : (barPx >= 5 ? 8 : 16)))
         let b0 = geo.beat(geo.area.minX, v), b1 = geo.beat(geo.area.maxX, v)
-        var minor: [CGRect] = [], beats: [CGRect] = [], bars: [CGRect] = []
-        var k = Int(floor(max(b0, 0) / step))
-        while Double(k) * step <= b1 {
-            let b = Double(k) * step
+        let fade = ArrangeViews.gridFade(v.ppb)
+        let walk = fade > 0 ? step / 2 : step
+        var minor: [CGRect] = [], beats: [CGRect] = [], bars: [CGRect] = [], fine: [CGRect] = []
+        var k = Int(floor(max(b0, 0) / walk))
+        while Double(k) * walk <= b1 {
+            let b = Double(k) * walk
             let x = geo.x(b, v) + o.x
             k += 1
             guard x >= ru.minX - 1 else { continue }
             let isBar = b.truncatingRemainder(dividingBy: 4) == 0, isBeat = b.truncatingRemainder(dividingBy: 1) == 0
             let line = CGRect(x: x, y: at(geo.area).minY, width: isBar ? 0.75 : 0.5, height: geo.area.height)
-            if isBar { bars.append(line) } else if isBeat { beats.append(line) } else { minor.append(line) }
+            if b.truncatingRemainder(dividingBy: step) != 0 { fine.append(line) }      // halfway lines, fading in
+            else if isBar { bars.append(line) } else if isBeat { beats.append(line) } else { minor.append(line) }
             if chrome { continue }
             if isBar {
                 let bar = Int(b / 4)
@@ -352,6 +377,7 @@ final class ArrangeDisplay: NativeDisplay {
         }
         return
         }
+        g.fillRects(fine, with: .color(Theme.border.opacity(0.22 * fade)))
         g.fillRects(minor, with: .color(Theme.border.opacity(0.22)))
         g.fillRects(beats, with: .color(Theme.border.opacity(0.45)))
         g.fillRects(bars, with: .color(Theme.border.opacity(0.9)))
@@ -655,6 +681,12 @@ final class ArrangeDisplay: NativeDisplay {
         let geo = ArrangeGeo(r, node)
         guard let n = an else { return false }
         op = nil; work = nil; trackWork = nil; loopDrag = nil
+        ArrangeViews.active = id
+        if info.right {                                        // right-drag: a selection band (a click: the menu, on release)
+            guard geo.area.contains(p) else { return false }
+            op = .band(info.shift ? view.selected : [])
+            return true
+        }
         if geo.toolbar.contains(p) { return true }
         if geo.hbar.insetBy(dx: 0, dy: -2).contains(p) {
             // the timeline's scrollbar: grab the thumb, or click beside it to jump there
@@ -722,7 +754,7 @@ final class ArrangeDisplay: NativeDisplay {
             case 4: select([i]); op = .fadeOut(i, c)
             default: op = .move(anchor: c, group: Array(view.selected).sorted(), copy: info.option)    // the whole selection moves
             }
-        } else if view.selecting || info.shift {
+        } else if view.selecting || info.shift || model.selectMode {
             let keep = info.shift ? view.selected : []
             select(keep)
             op = .band(keep)
@@ -869,6 +901,7 @@ final class ArrangeDisplay: NativeDisplay {
             if hadBand { ArrangeViews.set(id) { $0.band = nil } } else { chromeTick &+= 1 }
         }
         guard let n = an else { return }
+        if info.right { return }
         if !info.moved {
             if geo.toolbar.contains(p) { tool(geo, p); return }
             if geo.ruler.contains(p) && info.clickCount == 2 { duplicateLoop(); return }
@@ -1071,6 +1104,72 @@ final class ArrangeDisplay: NativeDisplay {
         commit(clips)
     }
 
+    override func rightDrags(_ p: CGPoint, _ r: CGRect) -> Bool { ArrangeGeo(r, node).area.contains(p) }
+
+    // MARK: key shortcuts
+
+    func shortcut(_ key: String) -> Bool {
+        guard let n = an else { return false }
+        let sel = view.selected.filter { $0 < n.clips.count }
+        switch key {
+        case "d":                                              // ⌘D: duplicate the selected clips
+            guard !sel.isEmpty else { return false }
+            duplicateSelection()
+        case "a":                                              // ⌘A: every clip
+            guard !n.clips.isEmpty else { return false }
+            select(Set(n.clips.indices))
+        case "c", "x":                                         // ⌘C / ⌘X
+            guard !sel.isEmpty else { return false }
+            ArrangeViews.clipboard = sel.sorted().map { (n.clips[$0], n.clips[$0].file < n.files.count ? n.files[n.clips[$0].file] : "") }
+            if key == "x" { deleteSelection() }
+        case "v":                                              // ⌘V: after the selection, or at the playhead
+            paste()
+        case "e":                                              // ⌘E: split the selected clips at the playhead
+            guard !sel.isEmpty else { return false }
+            splitSelection(at: Double(n.readouts[ArrangeLayout.posSlot]))
+        case "escape":
+            guard !sel.isEmpty || view.selecting || view.cut else { return false }
+            ArrangeViews.set(id) { $0.selecting = false; $0.cut = false }
+            select([])
+        default: return false
+        }
+        return true
+    }
+    private func paste() {
+        guard let n = an, !ArrangeViews.clipboard.isEmpty else { return }
+        let sel = view.selected.filter { $0 < n.clips.count }
+        let first = ArrangeViews.clipboard.map(\.0.start).min() ?? 0
+        let at = sel.map { n.clips[$0].end }.max() ?? max(snapped(Double(n.readouts[ArrangeLayout.posSlot]), PointerInfo()), 0)
+        var files = n.files, clips = n.clips
+        let top = trackCount - 1
+        for (c0, path) in ArrangeViews.clipboard where !path.isEmpty {
+            var c = c0
+            if let k = files.firstIndex(of: path) { c.file = k } else { files.append(path); c.file = files.count - 1 }
+            c.start = at + (c0.start - first)
+            c.track = min(c.track, top)
+            clips.append(c)
+        }
+        guard clips.count > n.clips.count else { return }
+        model.setData(id, [ArrangeLayout.filesKey: ArrangeClip.encodeFiles(files), ArrangeLayout.clipsKey: ArrangeClip.encode(clips)])
+        select(Set(n.clips.count..<clips.count))
+    }
+    private func splitSelection(at b: Double) {
+        guard let n = an else { return }
+        var clips = n.clips, keep = Set<Int>()
+        for i in view.selected where i < n.clips.count {
+            let c = n.clips[i]
+            guard b > c.start + 0.001 && b < c.end - 0.001 else { keep.insert(i); continue }
+            var left = c, right = c
+            left.length = b - c.start; left.fadeOut = 0
+            right.start = b; right.length = c.end - b; right.offset = c.offset + (b - c.start) * cs(c); right.fadeIn = 0
+            clips[i] = left; clips.append(right)
+            keep.insert(clips.count - 1)
+        }
+        guard clips.count > n.clips.count else { return }
+        commit(clips)
+        select(keep)
+    }
+
     override func menu(_ p: CGPoint, _ r: CGRect) -> [MenuItem]? {
         let geo = ArrangeGeo(r, node)
         guard let n = an else { return nil }
@@ -1122,7 +1221,7 @@ final class ArrangeDisplay: NativeDisplay {
                 "stop": ("stop", "Stops the transport; the next play starts from the beginning (or the loop's start)."),
                 "rec": ("record armed tracks", "Records every armed track (● in its header) to its own file, from the next bar (or straight away when you press play). When you stop, each take lands as a clip where it was played."),
                 "loop": ("loop", "Switches looping on and off. Drag on the bar ruler to set where the loop is."),
-                "sel": ("select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate (dup or ⌥-drag) and delete them together."),
+                "sel": ("select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate (dup or ⌥-drag) and delete them together. A right-drag (or the top bar's select tool) draws the box too. Keys: ⌘D duplicate, ⌘A all, ⌘C ⌘X ⌘V copy / cut / paste, ⌘E split at the playhead, Delete, Esc."),
                 "cut": ("cut tool", "Click a clip to split it there (on the snap grid; hold ⌘ for anywhere). A double-click splits too, without the tool."),
                 "dup": ("duplicate", "A clip shorter than 8 seconds (or several clips): a copy right after it. A longer clip: a copy on a new track below. Right-click a clip or a track header for the other kinds."),
                 "del": ("delete", "Deletes the selected clips (the delete key does too)."),

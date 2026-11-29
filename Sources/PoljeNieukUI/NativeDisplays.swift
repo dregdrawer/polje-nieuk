@@ -27,6 +27,9 @@ import PoljeNieukCore
     func release(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) {}
     /// Right-click / long-press menu.
     func menu(_ p: CGPoint, _ r: CGRect) -> [MenuItem]? { nil }
+    /// A right-button press here goes to press / drag / release (info.right) — a right-click that doesn't
+    /// move still opens menu() on release. Arrange: right-drag draws a selection band.
+    func rightDrags(_ p: CGPoint, _ r: CGRect) -> Bool { false }
     /// Help mode: what the part of the display under the pointer does (title, explanation).
     func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? { nil }
     /// rack: the pad under a dropped file (nil: the box takes it)

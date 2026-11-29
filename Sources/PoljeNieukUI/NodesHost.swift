@@ -824,6 +824,7 @@ private enum Region: Equatable {
         case .display:
             guard let d = it.geo?.display, let disp = it.display else { break }
             if info.right {
+                if disp.rightDrags(lp, d), disp.press(lp, d, info) { break }       // a band on drag, the menu on a click
                 if let items = disp.menu(lp, d) { presentMenu(items, screen) }
                 presses[key] = nil
                 return true
@@ -957,7 +958,10 @@ private enum Region: Equatable {
             if !press.info.moved && press.info.clickCount >= 2 { m.resizeNode(id, width: nil, display: nil) }
             m.scheduleAutosave()
         case .display:
-            if let d = it.geo?.display { it.display?.release(lp, d, press.info) }
+            if let d = it.geo?.display, let disp = it.display {
+                disp.release(lp, d, press.info)
+                if press.info.right && !press.info.moved, let items = disp.menu(press.info.start, d) { presentMenu(items, screen) }
+            }
         case .nothing:
             break
         }
@@ -1225,6 +1229,7 @@ final class NodesContainer: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     override func mouseDragged(with e: NSEvent) { canvas.moved(0, to: point(e)) }
     override func mouseUp(with e: NSEvent) { canvas.ended(0, at: point(e)) }
     override func rightMouseDown(with e: NSEvent) { if !canvas.began(1, at: point(e), info(e)) { super.rightMouseDown(with: e) } }
+    override func rightMouseDragged(with e: NSEvent) { canvas.moved(1, to: point(e)) }
     override func rightMouseUp(with e: NSEvent) { canvas.ended(1, at: point(e)) }
 
     override func updateTrackingAreas() {

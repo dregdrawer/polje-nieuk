@@ -734,6 +734,7 @@ bool Canvas::began(Pt screen, const juce::MouseEvent& e) {
             auto d = it->geo ? it->geo->display() : std::nullopt;
             if (!d || !it->display) break;
             if (info.right) {
+                if (it->display->rightDrags(lp, *d) && it->display->press(lp, *d, info)) break;     // a band on drag, the menu on a click
                 if (auto items_ = it->display->menu(lp, *d)) showMenu(*items_, screen);
                 press.reset();
                 return true;
@@ -889,7 +890,11 @@ void Canvas::ended(Pt screen, bool cancelled) {
             model.scheduleAutosave();
             break;
         case Region::display:
-            if (it->geo && it->display) if (auto d = it->geo->display()) { it->display->release(lp, *d, pr.info); repaint(screenRect(*it).getSmallestIntegerContainer()); }
+            if (it->geo && it->display) if (auto d = it->geo->display()) {
+                it->display->release(lp, *d, pr.info);
+                repaint(screenRect(*it).getSmallestIntegerContainer());
+                if (pr.info.right && !pr.info.moved) if (auto items_ = it->display->menu(pr.info.start, *d)) showMenu(*items_, screen);
+            }
             break;
         default: break;
     }
@@ -1054,6 +1059,7 @@ void Canvas::mouseUp(const juce::MouseEvent& e) {
     if (auto c = hitCable(p)) { model.selectedNodes.clear(); model.selectedCable = *c; model.changed(); }
     else {
         model.clearSelection();
+        arrangeDeactivate();
         model.selectMode = false; model.showColours = false; model.helpMode = false; model.helpTopics.clear();
         model.changed();
     }
@@ -1083,7 +1089,16 @@ void Canvas::mouseMagnify(const juce::MouseEvent& e, float scale) { model.zoomBy
 bool Canvas::keyPressed(const juce::KeyPress& k) {
     if (editor) return false;
     if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) { if (!model.finderAt && !model.deleteArrangeClip()) model.removeSelection(); return true; }
-    if (k == juce::KeyPress::escapeKey) { if (model.finderAt) { model.finderAt.reset(); model.changed(); } return true; }
+    if (k == juce::KeyPress::escapeKey) {
+        if (model.finderAt) { model.finderAt.reset(); model.changed(); }
+        else if (model.arrangeShortcut("escape")) repaint();
+        return true;
+    }
+    // Ctrl+D A C X V E: the arrange box clicked last (duplicate, all, copy, cut, paste, split at the playhead)
+    if (k.getModifiers().isCommandDown() && !k.getModifiers().isAltDown() && !k.getModifiers().isShiftDown() && !model.finderAt) {
+        auto c = juce::CharacterFunctions::toLowerCase(juce::juce_wchar(k.getKeyCode()));
+        for (char ch : juce::String("dacxve")) if (c == juce::juce_wchar(ch)) { if (model.arrangeShortcut(juce::String::charToString(c))) { repaint(); return true; } }
+    }
     return false;
 }
 

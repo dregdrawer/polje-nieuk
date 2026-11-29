@@ -200,6 +200,7 @@ public:
     void arrangePreview(const juce::String& id, const juce::File* f, std::optional<Pt> boxPoint, Rect display);
     bool arrangeDrop(const juce::String& id, const juce::Array<juce::File>& files, Pt boxPoint, Rect display);
     bool deleteArrangeClip();
+    bool arrangeShortcut(const juce::String& key);      // Ctrl+D A C X V E, Esc: the arrange box clicked last
     void arrangeInsertTrack(const juce::String& id, int t, bool copy, const std::vector<int>* only = nullptr);
     void arrangeDeleteTrack(const juce::String& id, int t);
     void addTakes(ArrangeNode* n, const std::vector<ArrangeTake>& takes);

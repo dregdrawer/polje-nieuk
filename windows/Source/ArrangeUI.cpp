@@ -21,11 +21,22 @@ namespace ArrangeViews {
     static std::map<juce::String, ArrangeViewState> state;
     static std::map<juce::String, ArrangeDropPreview> preview;
     static juce::String focused;                 // the box whose clip was clicked last (the Delete key)
+    static juce::String active;                  // the arrange box clicked last (its key shortcuts); a canvas click clears it
+    static std::map<juce::String, std::function<bool(const juce::String&)>*> shortcuts;
+    static std::vector<std::pair<ArrangeClip, juce::String>> clipboard;    // copied clips, with their files' paths
     static ArrangeViewState get(const juce::String& id) { auto it = state.find(id); return it == state.end() ? ArrangeViewState() : it->second; }
     template <class F> static void set(const juce::String& id, F f) { auto s = get(id); f(s); s.version++; state[id] = s; liveRefreshNow = true; }
+    /// Grid lines: the finest power-of-two step (1/256 notes … 16 bars) at least 14 px apart; half of it
+    /// fades in as it opens up (gridFade), so the grid keeps getting finer as you zoom.
     static double gridStep(float ppb) {
-        for (double s : { 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0 }) if (float(s) * ppb >= 14) return s;
-        return 64;
+        double step = 1.0 / 64;
+        while (float(step) * ppb < 14 && step < 64) step *= 2;
+        return step;
+    }
+    static float gridFade(float ppb) {
+        double step = gridStep(ppb);
+        if (step <= 1.0 / 64) return 0;
+        return std::clamp((float(step / 2) * ppb - 7) / 7, 0.0f, 1.0f);
     }
     static double snap(const PatchNode& n, float ppb) {
         auto it = n.params.find("snap");
@@ -96,7 +107,12 @@ static juce::String fileName(const juce::String& p) { return p.fromLastOccurrenc
 
 class ArrangeDisplay : public NativeDisplay {
 public:
-    using NativeDisplay::NativeDisplay;
+    ArrangeDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s) : NativeDisplay(m, n, s) {
+        keys = [this](const juce::String& k) { return shortcut(k); };
+        ArrangeViews::shortcuts[id] = &keys;
+    }
+    ~ArrangeDisplay() override { auto it = ArrangeViews::shortcuts.find(id); if (it != ArrangeViews::shortcuts.end() && it->second == &keys) ArrangeViews::shortcuts.erase(it); }
+    std::function<bool(const juce::String&)> keys;
     ArrangeNode* an() { return dynamic_cast<ArrangeNode*>(dsp()); }
     ArrangeViewState view() const { return ArrangeViews::get(id); }
     int trackCount() const { return ArrangeLayout::count(p("tracks", 8)); }
@@ -179,16 +195,18 @@ public:
         float barPx = 4 * v.ppb;
         int labelEvery = barPx >= 40 ? 1 : (barPx >= 20 ? 2 : (barPx >= 10 ? 4 : (barPx >= 5 ? 8 : 16)));
         double b0 = geo.beat(geo.area().getX(), v), b1 = geo.beat(geo.area().getRight(), v);
-        juce::Path minor, beats, bars;
+        float fade = ArrangeViews::gridFade(v.ppb);
+        double walk = fade > 0 ? step / 2 : step;
+        juce::Path minor, beats, bars, fine;
         auto areaS = at(geo.area());
         if (!chrome) {
-            for (long k = long(std::floor(std::max(b0, 0.0) / step)); double(k) * step <= b1; ++k) {
-                double b = double(k) * step;
+            for (long k = long(std::floor(std::max(b0, 0.0) / walk)); double(k) * walk <= b1; ++k) {
+                double b = double(k) * walk;
                 float xx = geo.x(b, v) + o.x;
                 if (xx < ru.getX() - 1) continue;
                 bool isBar = std::fmod(b, 4.0) == 0, isBeat = std::fmod(b, 1.0) == 0;
                 juce::Rectangle<float> line(xx, areaS.getY(), isBar ? 0.75f : 0.5f, areaS.getHeight());
-                (isBar ? bars : isBeat ? beats : minor).addRectangle(line);
+                (std::fmod(b, step) != 0 ? fine : isBar ? bars : isBeat ? beats : minor).addRectangle(line);
                 if (isBar) { int bar = int(b / 4); if (bar % labelEvery == 0) g.textLeft(juce::String(bar + 1), { xx + 3, ru.getCentreY() }, 8, Theme::text()); }
                 else if (isBeat && v.ppb >= 36) g.textLeft(juce::String(int(b / 4) + 1) + "." + juce::String(int(std::fmod(b, 4.0)) + 1), { xx + 2, ru.getCentreY() }, 7, Theme::dim());
             }
@@ -235,6 +253,7 @@ public:
             drawStrip(g, geo, *n, v, at, tracks);
             return;
         }
+        g.fill(fine, Theme::border().withMultipliedAlpha(0.22f * fade));
         g.fill(minor, Theme::border().withMultipliedAlpha(0.22f));
         g.fill(beats, Theme::border().withMultipliedAlpha(0.45f));
         g.fill(bars, Theme::border().withMultipliedAlpha(0.9f));
@@ -490,6 +509,13 @@ public:
         auto* n = an(); if (!n) return false;
         op = Op::none; work.reset(); trackWork.reset(); loopDrag.reset();
         auto v = view();
+        ArrangeViews::active = id;
+        if (info.right) {                                    // right-drag: a selection band (a click: the menu, on release)
+            if (!geo.area().contains(pt)) return false;
+            bandKeep = info.shift ? v.selected : std::set<int>();
+            op = Op::band;
+            return true;
+        }
         if (geo.toolbar().contains(pt)) return true;
         if (geo.hbar().expanded(0, 2).contains(pt)) {
             double total = contentBeats(*n, geo, v), visible = double(geo.area().getWidth() / v.ppb);
@@ -548,7 +574,7 @@ public:
                 case 4: select({ i }); op = Op::fadeOut; break;
                 default: op = Op::move; opCopy = info.option; group.assign(view().selected.begin(), view().selected.end());
             }
-        } else if (v.selecting || info.shift) {
+        } else if (v.selecting || info.shift || model.selectMode) {
             bandKeep = info.shift ? v.selected : std::set<int>();
             select(bandKeep);
             op = Op::band;
@@ -682,6 +708,7 @@ public:
             if (hadBand) ArrangeViews::set(id, [](ArrangeViewState& st) { st.band.reset(); }); else chromeTick++;
         };
         if (!n) { finish(); return; }
+        if (info.right) { finish(); return; }
         auto v = view();
         if (!info.moved) {
             if (geo.toolbar().contains(pt)) { tool(geo, pt); finish(); return; }
@@ -879,6 +906,72 @@ public:
             }));
     }
 
+    bool rightDrags(Pt pt, Rect r) override { return ArrangeGeo(r, node).area().contains(pt); }
+
+    // ---------------------------------------------------------------- key shortcuts
+
+    bool shortcut(const juce::String& key) {
+        auto* n = an(); if (!n) return false;
+        std::set<int> sel;
+        for (int i : view().selected) if (i < int(n->clips.size())) sel.insert(i);
+        double pos = n->readouts[ArrangeLayout::posSlot];
+        if (key == "d") { if (sel.empty()) return false; duplicateSelection(); }
+        else if (key == "a") { if (n->clips.empty()) return false; std::set<int> all; for (int i = 0; i < int(n->clips.size()); ++i) all.insert(i); select(all); }
+        else if (key == "c" || key == "x") {
+            if (sel.empty()) return false;
+            ArrangeViews::clipboard.clear();
+            for (int i : sel) { auto& c = n->clips[size_t(i)]; ArrangeViews::clipboard.push_back({ c, c.file < int(n->files.size()) ? n->files[size_t(c.file)] : juce::String() }); }
+            if (key == "x") deleteSelection();
+        }
+        else if (key == "v") paste(sel, pos);
+        else if (key == "e") { if (sel.empty()) return false; splitSelection(sel, pos); }
+        else if (key == "escape") {
+            auto v = view();
+            if (sel.empty() && !v.selecting && !v.cut) return false;
+            ArrangeViews::set(id, [](ArrangeViewState& st) { st.selecting = false; st.cut = false; });
+            select({});
+        }
+        else return false;
+        return true;
+    }
+    void paste(const std::set<int>& sel, double pos) {
+        auto* n = an(); if (!n || ArrangeViews::clipboard.empty()) return;
+        double first = 1e18; for (auto& [c, path] : ArrangeViews::clipboard) first = std::min(first, c.start);
+        double at = -1; for (int i : sel) at = std::max(at, n->clips[size_t(i)].end());
+        if (at < 0) at = std::max(snapped(pos, PointerInfo()), 0.0);
+        auto files = n->files; auto clips = n->clips;
+        std::set<int> added;
+        for (auto& [c0, path] : ArrangeViews::clipboard) {
+            if (path.isEmpty()) continue;
+            auto c = c0;
+            auto f = std::find(files.begin(), files.end(), path);
+            if (f != files.end()) c.file = int(f - files.begin()); else { files.push_back(path); c.file = int(files.size()) - 1; }
+            c.start = at + (c0.start - first);
+            c.track = std::min(c.track, trackCount() - 1);
+            added.insert(int(clips.size()));
+            clips.push_back(c);
+        }
+        if (added.empty()) return;
+        model.setData(id, { { ArrangeLayout::filesKey, ArrangeClip::encodeFiles(files) }, { ArrangeLayout::clipsKey, ArrangeClip::encode(clips) } });
+        select(added);
+    }
+    void splitSelection(const std::set<int>& sel, double b) {
+        auto* n = an(); if (!n) return;
+        auto clips = n->clips;
+        std::set<int> keep;
+        for (int i : sel) {
+            auto c = n->clips[size_t(i)];
+            if (!(b > c.start + 0.001 && b < c.end() - 0.001)) { keep.insert(i); continue; }
+            auto left = c, right = c;
+            left.length = b - c.start; left.fadeOut = 0;
+            right.start = b; right.length = c.end() - b; right.offset = c.offset + (b - c.start) * cs(c); right.fadeIn = 0;
+            clips[size_t(i)] = left; keep.insert(int(clips.size())); clips.push_back(right);
+        }
+        if (clips.size() == n->clips.size()) return;
+        commit(clips);
+        select(keep);
+    }
+
     std::optional<std::vector<MenuItem>> menu(Pt pt, Rect r) override {
         ArrangeGeo geo(r, node);
         auto* n = an(); if (!n) return std::nullopt;
@@ -946,7 +1039,7 @@ public:
                 { "stop", { "stop", "Stops the transport; the next play starts from the beginning (or the loop's start)." } },
                 { "rec", { "record armed tracks", "Records every armed track to its own file, from the next bar (or straight away when you press play). When you stop, each take lands as a clip where it was played." } },
                 { "loop", { "loop", "Switches looping on and off. Drag on the bar ruler to set where the loop is." } },
-                { "sel", { "select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate and delete them together." } },
+                { "sel", { "select tool", "Drag on empty space to draw a box round clips and select them all. Shift-click adds or removes one. Move, duplicate and delete them together. A right-drag (or the top bar's select tool) draws the box too. Keys: Ctrl+D duplicate, Ctrl+A all, Ctrl+C / X / V copy / cut / paste, Ctrl+E split at the playhead, Delete, Esc." } },
                 { "cut", { "cut tool", "Click a clip to split it there (on the snap grid; hold Ctrl for anywhere). A double-click splits too, without the tool." } },
                 { "dup", { "duplicate", "A clip shorter than 8 seconds (or several clips): a copy right after it. A longer clip: a copy on a new track below. Right-click for the other kinds." } },
                 { "del", { "delete", "Deletes the selected clips (the Delete key does too)." } },
@@ -991,6 +1084,16 @@ std::unique_ptr<NativeDisplay> makeArrangeDisplay(AppModel& m, const PatchNode& 
 }
 
 // ---------------------------------------------------------------- the model's side
+
+void arrangeDeactivate() { ArrangeViews::active = {}; }
+
+bool AppModel::arrangeShortcut(const juce::String& key) {
+    auto id = ArrangeViews::active;
+    if (id.isEmpty() || selectedCable.isNotEmpty()) return false;
+    if (!selectedNodes.empty() && !(selectedNodes.size() == 1 && selectedNodes.count(id))) return false;
+    auto it = ArrangeViews::shortcuts.find(id);
+    return it != ArrangeViews::shortcuts.end() && (*it->second)(key);
+}
 
 void AppModel::setViewParam(const juce::String& id, const std::string& key, float v) {
     int i = index(id);

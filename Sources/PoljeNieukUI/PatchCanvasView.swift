@@ -40,6 +40,7 @@ struct PatchCanvasView: View {
     #if os(macOS)
     @State private var scrollMonitor: Any?
     @State private var magnifyMonitor: Any?
+    @State private var keyMonitor: Any?
     /// the canvas's frame in window coordinates (top-left origin), read by the scroll monitor
     @State private var canvasFrameBox = FrameBox()
     #endif
@@ -174,6 +175,7 @@ struct PatchCanvasView: View {
             .onDisappear {
                 if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
                 if let m = magnifyMonitor { NSEvent.removeMonitor(m); magnifyMonitor = nil }
+                if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
             }
             #endif
             .onAppear { model.viewSize = geo.size }
@@ -222,6 +224,23 @@ struct PatchCanvasView: View {
                 return true
             }
             return consumed ? nil : event
+        }
+        // delete / forward delete with a clip selected in an arrange box: delete the clip — clicking a clip
+        // doesn't give the canvas keyboard focus, so .onDeleteCommand wouldn't hear it
+        // ⌘D ⌘A ⌘C ⌘X ⌘V ⌘E and Esc go to the arrange box clicked last (when it uses them)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard !(event.window?.firstResponder is NSText) else { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            let done: Bool = MainActor.assumeIsolated {
+                guard model.finderAt == nil else { return false }
+                if (event.keyCode == 51 || event.keyCode == 117) && mods.subtracting(.shift).isEmpty { return model.deleteArrangeClip() }
+                if event.keyCode == 53 && mods.isEmpty { return ArrangeViews.shortcut("escape", model: model) }
+                if mods == .command, let ch = event.charactersIgnoringModifiers?.lowercased(), ["d", "a", "c", "x", "v", "e"].contains(ch) {
+                    return ArrangeViews.shortcut(ch, model: model)
+                }
+                return false
+            }
+            return done ? nil : event
         }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             guard let window = event.window, let content = window.contentView, window.isVisible else { return event }
@@ -315,6 +334,7 @@ struct PatchCanvasView: View {
                 }
                 .exclusively(before: SpatialTapGesture(count: 1).onEnded { v in
                     canvasFocused = true
+                    ArrangeViews.active = nil
                     model.isZooming = false          // belt and braces: a tap always clears it
                     if model.finderAt != nil { model.finderAt = nil; return }
                     if let c = hitCable(v.location) {
