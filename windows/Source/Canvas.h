@@ -129,6 +129,8 @@ private:
     std::unique_ptr<ObjectFinder> finder;
     juce::Rectangle<int> deleteButton;
     juce::Image gridImage;
+    juce::Image crtImage;   // hud: the CRT's scanlines, rim and grain
+    int crtFor = -1;
     bool bgRight = false;
     // view > Patch map: every box small, the view as a frame; click / drag it to go there
     Rect mapRect() const;

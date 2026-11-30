@@ -79,8 +79,9 @@ struct BackgroundPictureRow: View {
             Spacer()
             #if os(iOS)
             PhotosPicker(selection: $item, matching: .images) {
-                Text(BackgroundPicture.isSet ? "change…" : "choose…").font(Theme.monoSmall)
+                Text(BackgroundPicture.isSet ? "change…" : "choose…")
             }
+            .buttonStyle(ThemedButtonStyle())
             .onChange(of: item) { _, new in
                 guard let new else { return }
                 Task {
@@ -98,7 +99,7 @@ struct BackgroundPictureRow: View {
                     model.coloursChanged()
                 }
             }
-            .font(Theme.monoSmall)
+            .buttonStyle(ThemedButtonStyle())
             #endif
             Button { BackgroundPicture.remove(); model.coloursChanged() } label: {
                 Image(systemName: "arrow.counterclockwise").font(.system(size: 10))

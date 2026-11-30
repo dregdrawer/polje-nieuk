@@ -10,10 +10,13 @@ enum CustomColours {
         }
     }
 
-    /// The settings key per scheme and slot, made once (this is asked for constantly while drawing).
-    private static let keys: [Bool: [Slot: String]] = [true: Dictionary(uniqueKeysWithValues: Slot.allCases.map { ($0, "colour.light.\($0.rawValue)") }),
-                                                       false: Dictionary(uniqueKeysWithValues: Slot.allCases.map { ($0, "colour.dark.\($0.rawValue)") })]
-    private static func key(_ s: Slot) -> String { keys[Theme.light]![s]! }
+    /// The settings key per skin, scheme and slot, made once (this is asked for constantly while drawing).
+    /// Each skin keeps its own colours, so the terminal skin starts from its own palette.
+    private static let keys: [[Slot: String]] = ["colour.dark.", "colour.light.", "colour.terminal.dark.", "colour.terminal.light.",
+                                                          "colour.fairlight.dark.", "colour.fairlight.light."].map { pre in
+        Dictionary(uniqueKeysWithValues: Slot.allCases.map { ($0, pre + $0.rawValue) })
+    }
+    private static func key(_ s: Slot) -> String { keys[min(max(Theme.skin, 0), 2) * 2 + (Theme.light ? 1 : 0)][s]! }
 
     /// RGBA per key, cached so drawing never touches UserDefaults
     nonisolated(unsafe) private static var cache: [String: [Double]?] = [:]
@@ -65,9 +68,12 @@ enum CustomColours {
     }
 
     static func windowPalette() -> WindowPalette? {
-        let k = key(.windows)
+
+        if Theme.textMode { return terminalPalette() }
+        let slot: Slot = .windows
+        let k = key(slot)
         if let p = paletteCache[k] { return p }
-        guard let c = components(.windows) else { paletteCache[k] = .some(nil); return nil }
+        guard let c = components(slot) else { paletteCache[k] = .some(nil); return nil }
         let isLight = luminance(c) > 0.5
         let toward: Double = isLight ? 0 : 1                        // step toward black or white
         func step(_ a: Double) -> Color {
@@ -77,6 +83,31 @@ enum CustomColours {
         let p = WindowPalette(isLight: isLight,
                               box: step(0), row: step(0.07), fill: step(0.22), border: step(0.24),
                               faint: step(0.34), text: step(0.9), dim: step(0.5))
+        paletteCache[k] = p
+        return p
+    }
+
+    /// terminal: the boxes are the background's colour, and everything drawn on them comes from one ink — the
+    /// "lines" colour (the cords' slot), or light / dark tones of the background when none is chosen.
+    private static func terminalPalette() -> WindowPalette? {
+        let k = key(.background) + "+" + key(.cables)
+        if let p = paletteCache[k] { return p }
+        let bgC = components(.background), lineC = components(.cables)
+        guard bgC != nil || lineC != nil else { paletteCache[k] = .some(nil); return nil }
+        func parts(_ c: Color) -> [Double] {
+            let v = Theme.rgbValue(c)
+            return [Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255]
+        }
+        let box = bgC ?? parts(Theme.term.box)
+        let isLight = luminance(box) > 0.5
+        let ink = lineC ?? (isLight ? [0, 0, 0] : [1, 1, 1])
+        // tones between the background (0) and the ink (1)
+        func tone(_ a: Double) -> Color {
+            Color(.sRGB, red: box[0] + (ink[0] - box[0]) * a, green: box[1] + (ink[1] - box[1]) * a,
+                  blue: box[2] + (ink[2] - box[2]) * a, opacity: 1)
+        }
+        let p = WindowPalette(isLight: isLight, box: tone(0), row: tone(0), fill: tone(0.3), border: tone(0.4),
+                              faint: tone(0.3), text: tone(lineC != nil ? 1 : 0.9), dim: tone(0.55))
         paletteCache[k] = p
         return p
     }
@@ -118,16 +149,36 @@ struct ColourMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("colours · \(model.lightScheme ? "light" : "dark") scheme").font(Theme.title).foregroundStyle(Theme.text)
+                Text(model.skin == 2 ? "colours · hud" : "colours · \(model.lightScheme ? "light" : "dark") scheme").font(Theme.title).foregroundStyle(Theme.text)
                 Spacer()
                 Button { model.showColours = false } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
             }
-            ForEach(CustomColours.Slot.allCases, id: \.self) { slot in
+            if model.skin == 2 {
+                // hud: one phosphor colours everything — any colour, or one of the classic tubes
                 HStack {
-                    Text(slot.title).font(Theme.mono).foregroundStyle(Theme.text)
+                    Text("phosphor").font(Theme.mono).foregroundStyle(Theme.text)
                     Spacer()
-                    ColorPicker("", selection: binding(slot), supportsOpacity: false).labelsHidden()
+                    ColourDot(colour: Binding(get: { Theme.rgb(model.hudPhosphor) }, set: { model.hudPhosphor = Theme.rgbValue($0) }))
+                }
+                HStack(spacing: 6) {
+                    ForEach(Theme.phosphors.indices, id: \.self) { k in
+                        let p = Theme.phosphors[k]
+                        Button { model.hudPhosphor = p.rgb } label: {
+                            RoundedRectangle(cornerRadius: 2).fill(Theme.rgb(p.rgb)).frame(width: 18, height: 12)
+                                .overlay(RoundedRectangle(cornerRadius: 2).stroke(model.hudPhosphor == p.rgb ? Theme.selected : .clear, lineWidth: 1.5).padding(-2))
+                        }
+                        .buttonStyle(.plain)
+                        .help(p.name)
+                    }
+                }
+            }
+            // hud: one phosphor colours everything; terminal: the boxes take the background's colour
+            ForEach(model.skin == 2 ? [] : CustomColours.Slot.allCases.filter { !(model.skin == 1 && $0 == .windows) }, id: \.self) { slot in
+                HStack {
+                    Text(model.skin == 1 && slot == .cables ? "lines" : slot.title).font(Theme.mono).foregroundStyle(Theme.text)
+                    Spacer()
+                    ColourDot(colour: binding(slot))
                     Button { CustomColours.set(slot, nil); model.coloursChanged() } label: {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 10))
                     }
@@ -136,11 +187,25 @@ struct ColourMenu: View {
                     .help("Back to the scheme's own \(slot.title) colour")
                 }
             }
+            // how dark (or light, on a dark scheme) the text, bars and lines are
+            HStack {
+                Text("contrast").font(Theme.mono).foregroundStyle(Theme.text)
+                ThemedBar(value: Binding(get: { model.ink }, set: { model.ink = (($0 * 50).rounded() / 50) }))
+                Button { model.ink = 0.5 } label: { Image(systemName: "arrow.counterclockwise").font(.system(size: 10)) }
+                    .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .opacity(abs(model.ink - 0.5) < 0.01 ? 0.3 : 1)
+                    .help("Back to the skin's own contrast")
+            }
             BackgroundPictureRow(model: model)
             Divider()
-            Button("Reset all to the scheme") { CustomColours.resetAll(); model.coloursChanged() }
-                .font(Theme.monoSmall)
-                .disabled(!CustomColours.anyCustom)
+            Button("Reset all to the scheme") {
+                CustomColours.resetAll()
+                model.ink = 0.5
+                if model.skin == 2 { model.hudPhosphor = Theme.phosphors[0].rgb }
+                model.coloursChanged()
+            }
+                .buttonStyle(ThemedButtonStyle())
+                .disabled(!CustomColours.anyCustom && !(model.skin == 2 && model.hudPhosphor != Theme.phosphors[0].rgb))
         }
         .padding(14)
         .frame(width: 250)
@@ -148,9 +213,6 @@ struct ColourMenu: View {
             .shadow(color: .black.opacity(Theme.light ? 0.18 : 0.5), radius: 10))
         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.border, lineWidth: 1))
         .padding(12)
-        #if os(macOS)
-        .onDisappear { NSColorPanel.shared.close() }       // the system colour window goes with it
-        #endif
     }
 
     private func binding(_ slot: CustomColours.Slot) -> Binding<Color> {
@@ -163,3 +225,40 @@ struct ColourMenu: View {
         }, set: { CustomColours.set(slot, $0); model.coloursChanged() })
     }
 }
+
+/// A colour to pick, as a circle of it (the system's swatch was the only shape like it in the app). Click it for
+/// the colour panel (macOS); on the iPad the system picker is a circle already.
+struct ColourDot: View {
+    @Binding var colour: Color
+    var body: some View {
+        #if os(macOS)
+        Circle().fill(colour)
+            .overlay(Circle().stroke(Theme.border, lineWidth: 1))
+            .frame(width: 16, height: 16)
+            .contentShape(Circle())
+            .onTapGesture { ColourPanel.open(colour) { colour = $0 } }
+        #else
+        ColorPicker("", selection: $colour, supportsOpacity: false).labelsHidden()
+        #endif
+    }
+}
+
+#if os(macOS)
+/// The shared colour panel, reporting to whichever dot opened it last.
+@MainActor final class ColourPanel: NSObject {
+    private static let shared = ColourPanel()
+    private var set: ((Color) -> Void)?
+    static func open(_ c: Color, _ set: @escaping (Color) -> Void) {
+        let p = NSColorPanel.shared
+        shared.set = nil                 // setting its colour below mustn't report back to the last dot
+        p.showsAlpha = false
+        p.color = NSColor(c)
+        shared.set = set
+        p.setTarget(shared)
+        p.setAction(#selector(changed(_:)))
+        p.isContinuous = true
+        p.orderFront(nil)
+    }
+    @objc private func changed(_ p: NSColorPanel) { set?(Color(nsColor: p.color)) }
+}
+#endif

@@ -13,15 +13,28 @@ static float toDB(float x) { return 20 * std::log10(std::max(fin(x), 1e-5f)); }
 void drawStepGrid(GC& g, Pt size, int len, std::optional<float> division) {
     float cw = size.x / float(std::max(len, 1));
     double beats = Divisions::beats(division.value_or(float(Divisions::index("1/16"))));
+    // zoomed out the lines dim as they close up, and go: steps, then beats, then bars
+    float stepPx = cw * g.ppp, beatPx = stepPx / float(std::max(beats, 1e-6));
+    auto fade = [](float px, float from, float to) { return std::clamp((px - from) / (to - from), 0.0f, 1.0f); };
+    float stepA = fade(stepPx, 12, 26), beatA = fade(beatPx, 14, 34), barA = fade(beatPx * 4, 40, 90);
     for (int s = 1; s < std::max(len, 1); ++s) {
         double pos = double(s) * beats;
         bool onBeat = std::abs(pos - std::round(pos)) < 1e-6;
         bool onBar = onBeat && int(std::round(pos)) % 4 == 0;
         float x = float(s) * cw;
-        if (onBar) g.fill(Rect(x - 0.5f, 0, 1, size.y), Theme::dim().withMultipliedAlpha(0.7f));
-        else if (onBeat) g.fill(Rect(x - 0.25f, 0, 0.75f, size.y), Theme::dim().withMultipliedAlpha(0.45f));
-        else if (cw >= 4) g.fill(Rect(x, 0, 0.5f, size.y), Theme::faint().withMultipliedAlpha(0.45f));
+        if (onBar) { if (barA > 0) g.fill(Rect(x - 0.5f, 0, 1, size.y), Theme::dim().withMultipliedAlpha(0.7f * barA)); }
+        else if (onBeat) { if (beatA > 0) g.fill(Rect(x - 0.25f, 0, 0.75f, size.y), Theme::dim().withMultipliedAlpha(0.45f * beatA)); }
+        else if (cw >= 4 && stepA > 0) g.fill(Rect(x, 0, 0.5f, size.y), Theme::faint().withMultipliedAlpha(0.45f * stepA));
     }
+    if (Theme::code()) g.frame(Rect(0, 0, size.x, size.y), 1, Theme::faint().withMultipliedAlpha(0.5f));   // a very pale frame
+}
+
+/// the code skins: a note filling its cell but for one screen pixel at its left and top, in the box's colour
+static void noteCell(GC& g, Rect cell, juce::Colour c) {
+    float px = 1 / g.ppp;
+    g.fill(cell, c);
+    g.fillSolid(Rect(cell.getX(), cell.getY(), px, cell.getHeight()), 0, Theme::box());
+    g.fillSolid(Rect(cell.getX(), cell.getY(), cell.getWidth(), px), 0, Theme::box());
 }
 
 static std::optional<float> divOf(const PatchNode& n) { auto it = n.params.find("div"); if (it == n.params.end()) return std::nullopt; return it->second; }
@@ -402,7 +415,7 @@ public:
                 using namespace KeysGeo;
                 int sounding = m->isRunning ? int(k->readouts[0]) : -1;
                 auto lit = [&](int key) { return k->touchNote.load() == key || k->latched[size_t(key)] > 0.5f || key == sounding; };
-                auto gap = Theme::boxIsLight() ? Theme::border() : Theme::box();
+                auto gap = Theme::keyGap();
                 g.fill(Rect(0, 0, edge(15, size.x) - 1, std::round(size.y)), gap);
                 for (int w = 0; w < 15; ++w) {
                     int key = w == 14 ? 24 : (w / 7) * 12 + whiteSemis[w % 7];
@@ -619,9 +632,12 @@ public:
                     int pc = (r + B) % 12;
                     bool shade = isRoll() ? (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) : r % 2 == 1;
                     if (shade) g.fill(Rect(0, y, size.x, rh), Theme::shade());
-                    if (isRoll() && pc == 0) g.fill(Rect(0, y + rh - 0.5f, size.x, 0.5f), Theme::dim().withMultipliedAlpha(0.6f));
+                    if (isRoll() && pc == 0) {   // octave lines fade out with the zoom like the step grid
+                        float a = std::clamp((rh * 12 * g.ppp - 40) / 50, 0.0f, 1.0f);
+                        if (a > 0) g.fill(Rect(0, y + rh - 0.5f, size.x, 0.5f), Theme::dim().withMultipliedAlpha(0.6f * a));
+                    }
                 }
-                drawStepGrid(g, size, L, divOf(node));
+                if (!Theme::code()) drawStepGrid(g, size, L, divOf(node));
                 int ps = m->isRunning ? int(d->readouts[0]) : -1;
                 if (ps >= 0 && ps < L) g.fill(Rect(float(ps) * cw, 0, cw, size.y), Theme::text().withMultipliedAlpha(0.12f));
                 if (auto* n = roll()) {
@@ -631,19 +647,24 @@ public:
                             int l = std::min(n->noteLength(s, r + B), L - s);
                             bool playing = ps >= s && ps < s + l;           // the shade shows the velocity
                             float v = n->vel[size_t((r + B) * S + s)];
-                            g.fillRounded(Rect(float(s) * cw + 1, rowY(r, rh, size.y) + 1, float(l) * cw - 2, rh - 2), 1.5f,
-                                          Theme::text().withMultipliedAlpha(playing ? 1.0f : 0.25f + 0.7f * v));
+                            if (Theme::code()) noteCell(g, Rect(float(s) * cw, rowY(r, rh, size.y), float(l) * cw, rh), Theme::note().withMultipliedAlpha(playing ? 1.0f : 0.35f + 0.65f * v));
+                            else g.fillRounded(Rect(float(s) * cw + 1, rowY(r, rh, size.y) + 1, float(l) * cw - 2, rh - 2), 1.5f,
+                                               Theme::note().withMultipliedAlpha(playing ? 1.0f : 0.25f + 0.7f * v));
                         }
                 } else {
                     for (int s = 0; s < L; ++s)
-                        for (int r = 0; r < R; ++r)
-                            if (isOn(s, r)) g.fill(Rect(float(s) * cw + 1, rowY(r, rh, size.y) + 1, cw - 2, rh - 2), s == ps ? Theme::text() : Theme::text().withMultipliedAlpha(0.75f));
+                        for (int r = 0; r < R; ++r) if (isOn(s, r)) {
+                            if (Theme::code()) noteCell(g, Rect(float(s) * cw, rowY(r, rh, size.y), cw, rh), s == ps ? Theme::text() : Theme::note());
+                            else g.fill(Rect(float(s) * cw + 1, rowY(r, rh, size.y) + 1, cw - 2, rh - 2), s == ps ? Theme::text() : Theme::note().withMultipliedAlpha(0.75f));
+                        }
                 }
+                if (Theme::code()) drawStepGrid(g, size, L, divOf(node));     // the grid and frame over the notes
             }) };
         if (isRoll()) {
             list.push_back(part("scroll", barRect(r), [this] { return int64_t(base()); }, [this](GC& g, Pt size) {
-                g.fillRounded(Rect(0, 0, size.x, size.y), 2, Theme::row());
-                g.fillRounded(thumb(size, base()), 2, Theme::dim());
+                // the code skins: square, in the bars' greys
+                g.fillRounded(Rect(0, 0, size.x, size.y), 2, Theme::code() ? Theme::fill().withMultipliedAlpha(0.12f) : Theme::row());
+                g.fillRounded(thumb(size, base()), 2, Theme::code() ? Theme::fill().withMultipliedAlpha(Theme::inkAlpha(0.4f)) : Theme::dim());
             }));
             list.push_back(part("velocity", laneRect(r), [this] {
                 auto* n = roll(); if (!n) return int64_t(0);
@@ -659,8 +680,14 @@ public:
                     auto v = stepVelocity(s);
                     if (!v) continue;
                     float hh = *v * (size.y - 2), x = float(s) * cw + cw / 2;
+                    if (Theme::code()) {   // a bar like the parameter bars, as wide as the step
+                        Rect col(float(s) * cw + 1, 1, std::max(cw - 2, 1.0f), size.y - 1);
+                        g.fill(col, Theme::fill().withMultipliedAlpha(0.12f));
+                        g.fill(Rect(col.getX(), size.y - hh, col.getWidth(), hh), Theme::fill().withMultipliedAlpha(Theme::inkAlpha(0.4f)));
+                        continue;
+                    }
                     g.fill(Rect(x - 0.75f, size.y - hh, 1.5f, hh), Theme::text().withMultipliedAlpha(0.75f));
-                    g.g.setColour(Theme::text()); g.g.fillEllipse(x - 2.5f, size.y - hh - 2.5f, 5, 5);
+                    g.fillEllipse(Rect(x - 2.5f, size.y - hh - 2.5f, 5, 5), Theme::text());
                 }
                 if (dragStep >= 0 && dragStep < L) {           // the value being dragged, 0 ... 127
                     float x = float(dragStep) * cw + cw / 2;
@@ -998,11 +1025,13 @@ public:
         g.fill(fillP, Theme::text().withMultipliedAlpha(0.16f));
         juce::Path out;
         for (int i = 0; i < n; ++i) { Pt p { float(i) * dx, yOf(val(1, i), h) }; if (i == 0) out.startNewSubPath(p); else out.lineTo(p); }
-        g.stroke(out, Theme::text().withMultipliedAlpha(0.85f), 1);
+        if (Theme::code()) g.strokeWide(out, Theme::text(), 1.2f);
+        else g.stroke(out, Theme::text().withMultipliedAlpha(0.85f), 1);
         juce::Path gr; gr.startNewSubPath(0, 0);
         for (int i = 0; i < n; ++i) gr.lineTo(float(i) * dx, std::min(val(2, i) / 24, 1.0f) * h);
         gr.lineTo(w, 0); gr.closeSubPath();
-        g.fill(gr, Theme::meterYellow.withMultipliedAlpha(0.75f));
+        // the code skins: a light tint, so the level lines show through it
+        g.fill(gr, Theme::code() ? Theme::text().withMultipliedAlpha(0.18f) : Theme::meterYellow().withMultipliedAlpha(0.75f));
         char b[96]; std::snprintf(b, sizeof b, "GR %4.1f dB   in %5.1f   out %5.1f", fin(r[0]), toDB(r[1]), toDB(r[2]));
         g.textLeft(b, { 0, size.y - 5 }, 9, Theme::dim());
     }
@@ -1031,7 +1060,7 @@ public:
         g.stroke(p, Theme::text().withMultipliedAlpha(0.85f), 1);
         g.fill(Rect(px(thr), 0, 0.5f, s), Theme::dim().withMultipliedAlpha(0.5f));
         float inDB = toDB(r[1]);
-        if (inDB > floorDB) { Pt dot { px(inDB), s - px(curve(inDB)) }; g.fillEllipse(Rect(dot.x - 3, dot.y - 3, 6, 6), Theme::meterYellow); }
+        if (inDB > floorDB) { Pt dot { px(inDB), s - px(curve(inDB)) }; g.fillEllipse(Rect(dot.x - 3, dot.y - 3, 6, 6), Theme::meterYellow()); }
     }
 private:
     static constexpr int length = 160;
@@ -1054,7 +1083,7 @@ public:
             float w = size.x - 44, h = size.y;
             auto y = [&](float v) { return (0.5f - std::clamp(fin(v), -1.0f, 1.0f) * 0.5f) * h; };
             g.fill(Rect(0, 0, w, h), Theme::row());
-            g.fill(Rect(0, h / 2, w, 0.5f), Theme::faint());
+            g.fill(Rect(0, h / 2, w, 0.5f), Theme::faint().withMultipliedAlpha(Theme::code() ? 0.45f : 1.0f));
             juce::Path path;
             if (shape == 4 || shape == 5) {
                 // random: the last six values and the glide now under way, scrolling left as it plays (square random: steps)
@@ -1076,11 +1105,12 @@ public:
                     if (k == 0) path.startNewSubPath(pt); else path.lineTo(pt);
                 }
             }
-            g.stroke(path, Theme::text().withMultipliedAlpha(0.75f), 1);
+            // the code skins: the wave in full ink, a little heavier than the lines round it
+            if (Theme::code()) g.strokeWide(path, Theme::text(), 1.4f); else g.stroke(path, Theme::text().withMultipliedAlpha(0.75f), 1);
             float ph = std::clamp(fin(r[1]), 0.0f, 1.0f);
             float px = shape >= 4 ? w : ph * w;
             g.fill(Rect(px, 0, 0.5f, h), Theme::dim());
-            g.fillEllipse(Rect(px - 3, y(r[0]) - 3, 6, 6), Theme::text());
+            if (!Theme::code()) g.fillEllipse(Rect(px - 3, y(r[0]) - 3, 6, 6), Theme::text());   // the code skins: the playhead alone
             float bx = w + 8;
             g.fill(Rect(bx, 0, 6, h), Theme::row());
             float v0 = h / 2, v1 = y(r[0]);
@@ -1144,13 +1174,18 @@ public:
             for (int o = 0; o < span; ++o) {
                 for (int k = 0; k < 7; ++k) {
                     float x = float(o * 7 + k) * ww; int note = start + o * 12 + whites[k];
-                    g.fill(Rect(x + 0.5f, top, ww - 1, h), lit(note) ? Theme::text() : Theme::row());
+                    // a 2 pt gap between white keys (they stay apart even with the contrast up); the code skins: a pale outline
+                    Rect wr(x + 1, top, ww - 2, h);
+                    g.fill(wr, lit(note) ? Theme::text() : Theme::row());
+                    if (Theme::code() && !lit(note)) g.strokeRect(wr.reduced(0.5f), Theme::keyGap(), 1);
                     if (lit(note)) g.text(label(note), { x + ww / 2, top + h - 6 }, 7, Theme::box(), true);
                 }
                 for (int b : blacks) {
                     int k = 0; while (k < 7 && whites[k] <= b) ++k; k -= 1;
                     float x = float(o * 7 + k + 1) * ww - ww * 0.3f; int note = start + o * 12 + b;
-                    g.fill(Rect(x, top, ww * 0.6f, h * 0.6f), lit(note) ? Theme::text() : Theme::dim());
+                    Rect kr(x, top, ww * 0.6f, h * 0.6f);
+                    g.fillSolid(kr.expanded(1), 0, Theme::box());          // a gap round it, like the white keys
+                    g.fill(kr, lit(note) ? Theme::text() : (Theme::code() ? Theme::keyBlack() : Theme::dim()));
                     if (lit(note)) g.text(label(note), { x + ww * 0.3f, top + h * 0.6f - 5 }, 6, Theme::box(), true);
                 }
             }
@@ -1357,8 +1392,12 @@ public:
                 }
                 auto y = [&](float v) { return top + (0.5f - std::clamp(fin(v) / full, -1.0f, 1.0f) * 0.5f) * h; };
                 g.fill(Rect(0, top, w, h), Theme::row());
-                for (int k = 1; k < 4; ++k) g.fill(Rect(0, top + h * float(k) / 4, w, 0.5f), Theme::faint());
-                for (int k = 1; k < 8; ++k) g.fill(Rect(w * float(k) / 8, top, 0.5f, h), Theme::faint().withMultipliedAlpha(0.5f));
+                // the graticule fades as the zoom shrinks it, and goes
+                float a = std::clamp((w / 8 * g.ppp - 10) / 24, 0.0f, 1.0f);
+                if (a > 0) {
+                    for (int k = 1; k < 4; ++k) g.fill(Rect(0, top + h * float(k) / 4, w, 0.5f), Theme::faint().withMultipliedAlpha(a));
+                    for (int k = 1; k < 8; ++k) g.fill(Rect(w * float(k) / 8, top, 0.5f, h), Theme::faint().withMultipliedAlpha(0.5f * a));
+                }
                 for (int c : { 1, 0 }) {
                     if (!(c == 0 ? hasA : hasB)) continue;
                     juce::Path line;
@@ -1491,8 +1530,14 @@ public:
                 return pp;
             };
             float lw = std::max(std::min(rad * 0.18f, 4.0f), 2.0f);
-            g.stroke(arc(-135, 135), Theme::dim().withMultipliedAlpha(Theme::boxIsLight() ? 0.55f : 0.75f), lw);
-            if (lv > 0.001f) g.stroke(arc(-135, -135 + 270 * double(lv)), Theme::text(), lw);
+            if (Theme::code()) {   // built like the bars, bent round: a dark track and the value over it
+                float w = std::max(lw * 1.6f, 4.0f);
+                g.strokeWide(arc(-135, 135), Theme::fill().withMultipliedAlpha(0.12f), w);
+                if (lv > 0.001f) g.strokeWide(arc(-135, -135 + 270 * double(lv)), Theme::text().withMultipliedAlpha(Theme::inkAlpha(0.75f)), w);
+            } else {
+                g.stroke(arc(-135, 135), Theme::faint().withMultipliedAlpha(Theme::boxIsLight() ? 0.6f : 0.8f), lw);
+                if (lv > 0.001f) g.stroke(arc(-135, -135 + 270 * double(lv)), Theme::text(), lw);
+            }
         }
         g.text(text, { size.x / 2, size.y - labelH / 2 }, 9, Theme::dim());
     }
@@ -1585,8 +1630,11 @@ public:
         float w = size.x, h = size.y;
         double sr = model.host.sampleRate;
         g.fill(Rect(0, 0, w, h), Theme::row());
-        for (double fr : { 100.0, 1000.0, 10000.0 }) g.fill(Rect(x(fr, w), 0, 0.5f, h), Theme::faint().withMultipliedAlpha(0.6f));
-        for (double dbv : { -12.0, 0.0, 12.0 }) g.fill(Rect(0, y(dbv, h), w, 0.5f), dbv == 0 ? Theme::dim().withMultipliedAlpha(0.7f) : Theme::faint().withMultipliedAlpha(0.6f));
+        float ga = std::clamp((w / 6 * g.ppp - 10) / 24, 0.0f, 1.0f);   // the grid fades as the zoom shrinks it, and goes
+        if (ga > 0) {
+            for (double fr : { 100.0, 1000.0, 10000.0 }) g.fill(Rect(x(fr, w), 0, 0.5f, h), Theme::faint().withMultipliedAlpha(0.6f * ga));
+            for (double dbv : { -12.0, 0.0, 12.0 }) g.fill(Rect(0, y(dbv, h), w, 0.5f), dbv == 0 ? Theme::dim().withMultipliedAlpha(0.7f * ga) : Theme::faint().withMultipliedAlpha(0.6f * ga));
+        }
         bool connected = model.isPortConnected(id, 0, false) || model.isPortConnected(id, 1, false);
         if (connected && model.isRunning)
             if (auto* src = dynamic_cast<SpectrumSource*>(d)) {
@@ -1633,7 +1681,7 @@ public:
             g.text(b, { w / 2, 9 }, 9, Theme::text());
         }
     }
-    std::vector<LivePart> parts(Rect r) override { return { part("eq", inner(r), nullptr, [this](GC& g, Pt s) { draw(g, s); }, 2) }; }
+    std::vector<LivePart> parts(Rect r) override { return { part("eq", inner(r), nullptr, [this](GC& g, Pt s) { draw(g, s); }, 1) }; }   // the spectrum moves all the time: full rate
     bool press(Pt pt, Rect r, const PointerInfo& info) override {
         auto i = inner(r);
         if (!i.contains(pt)) return false;
@@ -1721,13 +1769,17 @@ public:
         float cw = size.x / float(std::max(L, 1));
         g.fill(Rect(0, 0, size.x, size.y), Theme::row());
         for (int lane = 1; lane < lanes(); lane += 2) g.fill(Rect(0, float(lane) * rh, size.x, rh), Theme::shade());
-        g.fill(Rect(0, float(selected()) * rh, size.x, rh), Theme::text().withMultipliedAlpha(0.08f));
-        drawStepGrid(g, size, L, divOf(node));
+        g.fill(Rect(0, float(selected()) * rh, size.x, rh), Theme::text().withMultipliedAlpha(0.16f));   // the selected lane
+        if (!Theme::code()) drawStepGrid(g, size, L, divOf(node));
         int ps = model.isRunning ? int(d->readouts[0]) : -1;
         if (ps >= 0 && ps < L) g.fill(Rect(float(ps) * cw, 0, cw, size.y), Theme::text().withMultipliedAlpha(0.12f));
         for (int lane = 0; lane < lanes(); ++lane)
             for (int s = 0; s < L; ++s)
-                if (h[lane * steps() + s] > 0.5f) g.fill(Rect(float(s) * cw + 1, float(lane) * rh + 1, cw - 2, rh - 2), s == ps ? Theme::text() : Theme::text().withMultipliedAlpha(0.8f));
+                if (h[lane * steps() + s] > 0.5f) {
+                    if (Theme::code()) noteCell(g, Rect(float(s) * cw, float(lane) * rh, cw, rh), s == ps ? Theme::text() : Theme::note());
+                    else g.fill(Rect(float(s) * cw + 1, float(lane) * rh + 1, cw - 2, rh - 2), s == ps ? Theme::text() : Theme::note().withMultipliedAlpha(0.8f));
+                }
+        if (Theme::code()) drawStepGrid(g, size, L, divOf(node));     // the grid and frame over the notes
     }
     virtual void commit() = 0;
     std::vector<LivePart> parts(Rect r) override {
@@ -1759,7 +1811,11 @@ public:
         auto rr = rollRect(r);
         for (int k = 0; k < lanes(); ++k) {
             float y = rr.getY() + float(k) * laneHeight() + laneHeight() / 2;
-            g.textLeft(fitText(laneName(k), labelSize(), labelWidth() - 6), { rr.getX(), y }, labelSize(), k == selected() ? Theme::text() : Theme::dim());
+            auto name = fitText(laneName(k), labelSize(), labelWidth() - 10);
+            if (k == selected()) {   // the selected pad: its name in reverse video
+                g.fill(Rect(rr.getX(), rr.getY() + float(k) * laneHeight() + 0.5f, labelWidth() - 3, laneHeight() - 1), Theme::text());
+                g.textLeft(" " + name, { rr.getX() + 1, y }, labelSize(), Theme::box(), true);
+            } else g.textLeft(" " + name, { rr.getX() + 1, y }, labelSize(), Theme::dim());
         }
         for (int k = 0; k < padRows() * padCols(); ++k) {
             auto pr = padRect(k, r);
@@ -1792,7 +1848,8 @@ public:
             bool sel = k == selected(), drop = dropPad == k;
             if (drop) g.fill(pr, Theme::text().withMultipliedAlpha(0.12f));
             float lw = drop ? 2.5f : (sel ? 1.5f : 0.5f);
-            g.strokeRect(pr.reduced(lw / 2), sel || drop ? Theme::text() : Theme::border(), lw);
+            // the code skins: softer outlines (the selected pad keeps a clear one)
+            g.strokeRect(pr.reduced(lw / 2), sel || drop ? Theme::text() : (Theme::code() ? Theme::faint().withMultipliedAlpha(0.7f) : Theme::border()), lw);
         }
     }
     void paintRoll(Pt pt, Rect r) {

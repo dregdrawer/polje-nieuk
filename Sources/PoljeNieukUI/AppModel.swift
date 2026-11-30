@@ -271,9 +271,30 @@ public final class AppModel: ObservableObject {
 
     /// Bumped when a custom colour changes, so every view redraws with it.
     @Published private(set) var colourVersion = 0
-    func coloursChanged() { colourVersion &+= 1 }
+    /// A colour, the contrast or the phosphor changed: redraw in it — at most every 80 ms while one is being dragged
+    /// (redrawing every box for every step of a drag took more than a whole core).
+    func coloursChanged() {
+        guard !colourPending else { return }
+        colourPending = true
+        let wait = max(0, 0.08 - (CACurrentMediaTime() - lastColourChange))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self else { return }
+            self.colourPending = false
+            self.lastColourChange = CACurrentMediaTime()
+            self.colourVersion &+= 1
+        }
+    }
+    private var colourPending = false
+    private var lastColourChange: CFTimeInterval = 0
     /// The colours panel (palette button) is open.
-    @Published var showColours = false
+    @Published var showColours = false {
+        didSet {
+            #if os(macOS)
+            // the system colour window goes when the panel is closed (not when the panel is redrawn for a new colour)
+            if !showColours && oldValue { NSColorPanel.shared.close() }
+            #endif
+        }
+    }
     /// View ▸ Hide cables: the patch cords aren't drawn (and can't be picked); patching still shows the one you drag.
     /// view ▸ Patch map: a small overview of the whole patch in the corner (click / drag it to go there).
     @Published var showMap = UserDefaults.standard.bool(forKey: "showMap") {
@@ -288,7 +309,25 @@ public final class AppModel: ObservableObject {
 
     /// Light / dark colour scheme for the whole app (remembered).
     @Published var lightScheme: Bool = Theme.light {
-        didSet { Theme.light = lightScheme; CustomColours.schemeChanged(); UserDefaults.standard.set(lightScheme, forKey: "lightScheme") }
+        didSet { Theme.light = lightScheme; CustomColours.schemeChanged(); UserDefaults.standard.set(lightScheme, forKey: "lightScheme"); coloursChanged() }
+    }
+    /// hud's phosphor colour, 0xRRGGBB (view ▸ Skin, or the colours panel) (remembered).
+    @Published var hudPhosphor: UInt32 = Theme.phosphor {
+        didSet {
+            guard hudPhosphor != oldValue else { return }
+            Theme.phosphor = hudPhosphor; CustomColours.schemeChanged(); UserDefaults.standard.set(Int(hudPhosphor), forKey: "hudPhosphorRGB"); coloursChanged()
+        }
+    }
+    /// The contrast of text, bars and lines (colours panel), 0…1, 0.5 as designed (remembered).
+    @Published var ink: Double = Theme.ink {
+        didSet {
+            guard ink != oldValue else { return }
+            Theme.ink = ink; CustomColours.schemeChanged(); UserDefaults.standard.set(ink, forKey: "ink"); coloursChanged()
+        }
+    }
+    /// The skin (view ▸ Skin): 0 classic, 1 terminal, 2 hud (remembered).
+    @Published var skin: Int = Theme.skin {
+        didSet { Theme.skin = skin; CustomColours.schemeChanged(); UserDefaults.standard.set(skin, forKey: "skin"); coloursChanged() }
     }
     @Published var outputUID: String?
     @Published var inputName = "—"
@@ -918,12 +957,7 @@ public final class AppModel: ObservableObject {
     @Published var insertCandidates: Set<UUID> = []
 
     private func bezierPoint(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
-        // same curve as the drawn cables (screen space)
-        let d = min(140 * viewScale, max(30 * viewScale, abs(b.x - a.x) * 0.45 + abs(b.y - a.y) * 0.15))
-        let c1 = CGPoint(x: a.x + d, y: a.y), c2 = CGPoint(x: b.x - d, y: b.y)
-        let u = 1 - t
-        return CGPoint(x: u*u*u*a.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*b.x,
-                       y: u*u*u*a.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*b.y)
+        cablePoint(a, b, t, scale: viewScale)     // same shape as the drawn cables (screen space)
     }
 
     private func cableScreenEnds(_ c: PatchCable) -> (CGPoint, CGPoint)? {

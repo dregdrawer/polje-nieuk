@@ -94,9 +94,23 @@ private typealias PColor = UIColor
         layer.delegate = self
         layer.isOpaque = false
         layer.masksToBounds = true
-        slot.onChange = { [weak self] in self?.layer.setNeedsDisplay() }
+        slot.onChange = { [weak self] in self?.changed() }
         apply(part)
         slot.attach()
+    }
+    private var lastDraw: CFTimeInterval = 0
+    /// A display changed: redraw it — unless it's off screen (it waits until it's back), or the patch is zoomed
+    /// out so far that it's small (10 fps is plenty then: a zoomed-out patch full of LFOs, scopes and
+    /// sequencers redrawing at full rate was most of the app's CPU).
+    private func changed() {
+        if !drawnOnce { layer.setNeedsDisplay(); return }
+        var root = layer
+        while let s = root.superlayer { root = s }
+        let onScreen = root !== layer && layer.convert(layer.bounds, to: root).intersects(root.bounds)
+        let now = CACurrentMediaTime()
+        guard onScreen else { slot.forget(); return }
+        lastDraw = now
+        layer.setNeedsDisplay()
     }
     func apply(_ p: LivePart) {
         part = p
@@ -538,7 +552,15 @@ private enum Region: Equatable {
                     let a: CGFloat = !lv.isFinite ? 0 : gate[j] ? (lv * 4 > 0.1 ? 1 : 0) : CGFloat((min(max(lv * 4, 0), 1) * 4).rounded() / 4)
                     let x = rowOutlets ? 8 + 8 + 5 * 5.45 + 14 : w - 10 - textWidth(names[j], size: 9) - 8
                     let r = CGRect(x: x - 3, y: ys[j] - 3, width: 6, height: 6)
-                    if a > 0.02 {
+                    if Theme.code && !rowOutlets {
+                        // terminal / hud: the outlet's own label is the light — pale when quiet, full ink when busy
+                        // (a separate light didn't fit beside displays that run up to the labels)
+                        let lw = textWidth(names[j], size: 9)
+                        ctx.fillRects([CGRect(x: w - 10 - lw - 1, y: ys[j] - 6, width: lw + 2, height: 12)], with: .color(Theme.box))
+                        ctx.draw(LiveText(names[j], size: 9, color: Theme.text.opacity(0.22 + 0.78 * a)), at: CGPoint(x: w - 10, y: ys[j]), anchor: .trailing)
+                    } else if Theme.code {
+                        ctx.pixelRect(r, with: .color(Theme.text.opacity(0.1 + 0.9 * a)))
+                    } else if a > 0.02 {
                         ctx.fill(Path(ellipseIn: r), with: .color(Theme.text.opacity(0.35 + 0.65 * a)))
                     } else {
                         ctx.stroke(Path(ellipseIn: r.insetBy(dx: 0.5, dy: 0.5)), with: .color(Theme.dim.opacity(0.7)), lineWidth: 1)
@@ -723,7 +745,10 @@ private enum Region: Equatable {
         return p
     }
     private func style(_ p: [CGPath], _ a: CAShapeLayer, _ b: CAShapeLayer, _ c: CAShapeLayer) {
-        let cable = PColor(Theme.cable).cgColor, sel = PColor(Theme.selected).cgColor
+        // zoomed out the cables recede with everything else's lines (LiveGC.calm, from the zoom)
+        let calm = LiveGC.calm(max(scale * 2, 0.01))
+        let cable = PColor(Theme.cable).cgColor.copy(alpha: PColor(Theme.cable).cgColor.alpha * calm) ?? PColor(Theme.cable).cgColor
+        let sel = PColor(Theme.selected).cgColor
         a.path = p[0]; a.strokeColor = cable
         b.path = p[1]; b.strokeColor = cable
         c.path = p[2]; c.strokeColor = sel
@@ -764,6 +789,17 @@ private enum Region: Equatable {
         guard let geo = it.geo else { return .nothing }
         if let port = geo.port(at: p) { return .port(port.port, output: port.output) }
         guard p.x >= 0 && p.x <= geo.w && p.y >= 0 && p.y <= geo.h else { return .nothing }
+        // the resize corner: at least a fingertip (iPad) or a pointer's worth (Mac) of the screen, whatever the
+        // zoom — sized in box points it shrank to nothing zoomed out
+        if let g = geo.grip {
+            #if os(iOS)
+            let touch: CGFloat = 36
+            #else
+            let touch: CGFloat = 18
+            #endif
+            let side = min(max(g.width, touch / max(scale, 0.05)), min(geo.w, geo.h) * 0.45)
+            if CGRect(x: geo.w - side, y: geo.h - side, width: side, height: side).contains(p) { return .grip }
+        }
         if geo.header.contains(p) {
             for (b, r) in geo.buttons where r.contains(p) { return .button(b) }
             return .title
@@ -1121,6 +1157,15 @@ final class NodesContainer: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         wantsLayer = true
         layer?.masksToBounds = true
         layer?.addSublayer(canvas.world)
+        if Theme.skin == 2, let bloom = CIFilter(name: "CIBloom") {
+            // hud's phosphor glow, as CRT emulators do it: the whole picture blurred and added back over
+            // itself (bloom / halation). Core Image runs it on the GPU as the screen is composited — the app
+            // draws nothing more for it.
+            bloom.setValue(2.5, forKey: kCIInputRadiusKey)
+            bloom.setValue(0.4, forKey: kCIInputIntensityKey)
+            layerUsesCoreImageFilters = true
+            layer?.filters = [bloom]
+        }
         registerForDraggedTypes([.fileURL])
         canvas.presentMenu = { [weak self] items, p in self?.model.panelMenu = .init(items: items, at: p) }
         canvas.beginTextEdit = { [weak self] id, isGroup in self?.startEditing(id, isGroup: isGroup) }
@@ -1262,7 +1307,7 @@ final class NodesContainer: NSView, NSTextViewDelegate, NSTextFieldDelegate {
         finishEditing()
         guard let (frame, size) = canvas.editorFrame(id) else { return }
         editingID = id; editingGroup = isGroup
-        let font = NSFont.monospacedSystemFont(ofSize: size, weight: isGroup ? .semibold : .regular)
+        let font = Theme.ctFont(size, bold: isGroup) as NSFont
         if isGroup {
             let f = NSTextField(frame: frame)
             f.stringValue = model.groups.first { $0.id == id }?.name ?? ""
@@ -1295,7 +1340,7 @@ final class NodesContainer: NSView, NSTextViewDelegate, NSTextFieldDelegate {
     private func placeEditor() {
         guard let id = editingID, let e = editor, let (frame, size) = canvas.editorFrame(id) else { return }
         e.frame = frame
-        let font = NSFont.monospacedSystemFont(ofSize: size, weight: editingGroup ? .semibold : .regular)
+        let font = Theme.ctFont(size, bold: editingGroup) as NSFont
         (e as? NSTextView)?.font = font
         (e as? NSTextField)?.font = font
     }
@@ -1497,7 +1542,7 @@ final class NodesContainer: UIView, UIGestureRecognizerDelegate, UITextViewDeleg
         finishEditing()
         guard let (frame, size) = canvas.editorFrame(id) else { return }
         editingID = id; editingGroup = isGroup
-        let font = UIFont.monospacedSystemFont(ofSize: size, weight: isGroup ? .semibold : .regular)
+        let font = Theme.ctFont(size, bold: isGroup) as UIFont
         if isGroup {
             let f = UITextField(frame: frame)
             f.text = model.groups.first { $0.id == id }?.name ?? ""
@@ -1519,7 +1564,7 @@ final class NodesContainer: UIView, UIGestureRecognizerDelegate, UITextViewDeleg
     private func placeEditor() {
         guard let id = editingID, let e = editor, let (frame, size) = canvas.editorFrame(id) else { return }
         e.frame = frame
-        let font = UIFont.monospacedSystemFont(ofSize: size, weight: editingGroup ? .semibold : .regular)
+        let font = Theme.ctFont(size, bold: editingGroup) as UIFont
         (e as? UITextView)?.font = font
         (e as? UITextField)?.font = font
     }

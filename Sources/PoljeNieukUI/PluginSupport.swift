@@ -165,12 +165,12 @@ final class PluginDisplay: NativeDisplay {
             func at(_ q: CGRect) -> CGRect { q.offsetBy(dx: o.x, dy: o.y) }
             let n = self.pnode, p = n?.plugin
             let nr = at(self.nameRect(r)), er = at(self.editRect(r))
-            g.fill(Path(roundedRect: nr, cornerRadius: 2), with: .color(Theme.row))
+            g.fill(Path(roundedRect: nr, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
             let saved = PluginCatalog.text(self.node.data["pname"])
             let title = p?.name ?? (saved.isEmpty ? "choose a plugin…" : saved)
             g.draw(LiveText(fitText(title + "  ▾", size: 11, width: nr.width - 12), size: 11, color: p == nil && saved.isEmpty ? Theme.dim : Theme.text, bold: p != nil),
                    at: CGPoint(x: nr.minX + 6, y: nr.midY), anchor: .leading)
-            g.fill(Path(roundedRect: er, cornerRadius: 2), with: .color(p == nil ? Theme.row.opacity(0.5) : Theme.row))
+            g.fill(Path(roundedRect: er, cornerRadius: Theme.code ? 0 : 2), with: .color(p == nil ? Theme.row.opacity(0.5) : Theme.row))
             g.draw(LiveText("edit", size: 9, color: p == nil ? Theme.faint : Theme.text), at: CGPoint(x: er.midX, y: er.midY))
             // what it is, or why it isn't there
             var line: String
@@ -188,7 +188,7 @@ final class PluginDisplay: NativeDisplay {
                 let pname: String
                 if let p, i >= 0, i < p.paramNames.count { pname = p.paramNames[i].isEmpty ? "parameter \(i + 1)" : p.paramNames[i] }
                 else { pname = i < 0 ? "—" : "parameter \(i + 1)" }
-                g.fill(Path(roundedRect: kr, cornerRadius: 2), with: .color(Theme.row.opacity(0.6)))
+                g.fill(Path(roundedRect: kr, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row.opacity(0.6)))
                 g.draw(LiveText("knob \(k + 1)", size: 8, color: Theme.dim), at: CGPoint(x: kr.minX + 5, y: kr.midY), anchor: .leading)
                 g.draw(LiveText(fitText(pname, size: 9, width: kr.width - 60), size: 9, color: Theme.text),
                        at: CGPoint(x: kr.minX + 50, y: kr.midY), anchor: .leading)

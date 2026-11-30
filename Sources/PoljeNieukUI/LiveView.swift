@@ -103,6 +103,8 @@ final class LiveSlot: ObservableObject {
         if let sig = signature?(), sig != last { last = sig; version &+= 1 }
         return version
     }
+    /// The change wasn't drawn (off screen, or held back while zoomed out): look again on the next poll.
+    func forget() { last = Int.min }
     /// Check the fingerprint now, whatever this display's rate.
     func pollNow() {
         guard active, let s = signature?(), s != last else { return }

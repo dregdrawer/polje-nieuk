@@ -54,7 +54,7 @@ final class MIDIBoxDisplay: NativeDisplay {
             let n = self.mnode
             for k in 0..<2 {
                 let q = self.row(k, r).offsetBy(dx: -inner.minX, dy: -inner.minY)
-                g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(Theme.row))
+                g.fill(Path(roundedRect: q, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
                 let name = k == 0 ? (n?.inName ?? "") : (n?.outName ?? "")
                 let missing = (Int(n?.readouts[3] ?? 0) >> k) & 1 == 1
                 let shown = name.isEmpty ? "all devices" : (missing ? name + " (not connected)" : name)

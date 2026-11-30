@@ -1,4 +1,10 @@
 import SwiftUI
+import CoreText
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 import PoljeNieukCore
 
 /// Black & white (or white & black in the light scheme). Colour only for meters and recording.
@@ -6,47 +12,224 @@ enum Theme {
     /// Light scheme on/off (persisted by AppModel). Every colour below follows it.
     nonisolated(unsafe) static var light = UserDefaults.standard.bool(forKey: "lightScheme")
 
+    /// The skin (view ▸ Skin, remembered): 0 classic, 1 terminal (a code editor: no frames, syntax colours).
+    nonisolated(unsafe) static var skin = UserDefaults.standard.object(forKey: "skin") == nil ? 1 : UserDefaults.standard.integer(forKey: "skin")   // terminal by default
+    /// terminal or hud: the skins drawn in the pixel font, in capitals, with ASCII displays
+    static var code: Bool { skin == 1 || skin == 2 }
+    static let skinNames = ["classic", "terminal", "hud"]
+    /// box corners: square in the terminal skin
+    static var radius: CGFloat { skin == 2 ? 4 : (code ? 0 : 3) }
+    /// hud: boxes outlined like the readout panels on a scope screen
+    static var outlined: Bool { skin == 2 }
+    /// terminal: boxes are text-mode windows — a line frame with the title set into its top edge
+    static var textMode: Bool { skin == 1 }
+
+    /// The terminal skin's colours (a dark and a light editor theme).
+    struct TermPalette {
+        let bg, grid, box, row, fill, border, faint, text, dim, cable, bar, selected: Color
+        let keyword, function, variable, number, string, comment, type: Color
+    }
+    /// A colour as 0xRRGGBB (sRGB).
+    static func rgbValue(_ c: Color) -> UInt32 {
+        #if os(macOS)
+        let n = NSColor(c).usingColorSpace(.sRGB) ?? NSColor(c)
+        let r = n.redComponent, g = n.greenComponent, b = n.blueComponent
+        #else
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        #endif
+        func byte(_ x: CGFloat) -> UInt32 { UInt32(min(max(x, 0), 1) * 255 + 0.5) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+    static func rgb(_ v: UInt32, _ a: Double = 1) -> Color {
+        Color(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255, opacity: a)
+    }
+    // terminal: a text-mode screen (htop, an old file manager) — white and greys on black, or ink on paper
+    static let termDark = TermPalette(bg: rgb(0x000000), grid: .clear, box: rgb(0x000000), row: rgb(0x000000),
+                                      fill: rgb(0x5A5A5A), border: rgb(0x6E6E6E), faint: rgb(0x3A3A3A), text: rgb(0xE6E6E6),
+                                      dim: rgb(0x8E8E8E), cable: rgb(0x9A9A9A), bar: rgb(0x000000), selected: rgb(0xFFFFFF),
+                                      keyword: rgb(0xFFFFFF), function: rgb(0xFFFFFF), variable: rgb(0xAAAAAA), number: rgb(0xE6E6E6),
+                                      string: rgb(0xE6E6E6), comment: rgb(0x6E6E6E), type: rgb(0xFFFFFF))
+    static let termLight = TermPalette(bg: rgb(0xF3F2EC), grid: .clear, box: rgb(0xF3F2EC), row: rgb(0xF3F2EC),
+                                       fill: rgb(0xCBCBC5), border: rgb(0x8A8A85), faint: rgb(0xC4C4BE), text: rgb(0x151515),
+                                       dim: rgb(0x606060), cable: rgb(0x555555), bar: rgb(0xF3F2EC), selected: rgb(0x000000),
+                                       keyword: rgb(0x000000), function: rgb(0x000000), variable: rgb(0x4A4A4A), number: rgb(0x151515),
+                                       string: rgb(0x151515), comment: rgb(0x8A8A85), type: rgb(0x000000))
+    /// hud: a phosphor screen, like an old storage scope or a CRT readout, in one colour of phosphor (it has no
+    /// light scheme — a CRT is dark). Every tone is the phosphor at some brightness.
+    static let phosphors: [(name: String, rgb: UInt32)] = [("amber", 0xFFC870), ("green", 0x5CFF6A), ("white", 0xE6EEFF),
+                                                           ("blue", 0x6FD3FF), ("red", 0xFF6A4A)]
+    /// the phosphor (0xRRGGBB): one of those, or any colour from the colours panel (remembered)
+    nonisolated(unsafe) static var phosphor: UInt32 = (UserDefaults.standard.object(forKey: "hudPhosphorRGB") as? Int).map { UInt32(truncatingIfNeeded: $0) & 0xFFFFFF } ?? 0xFFC870
+    nonisolated(unsafe) private static var hudCache: (UInt32, TermPalette)?
+    static var termHUD: TermPalette {
+        let v = phosphor
+        if let (i, p) = hudCache, i == v { return p }
+        let r = Double((v >> 16) & 255) / 255, g = Double((v >> 8) & 255) / 255, b = Double(v & 255) / 255
+        func at(_ a: Double) -> Color { Color(.sRGB, red: r * a, green: g * a, blue: b * a, opacity: 1) }
+        func toWhite(_ a: Double) -> Color { Color(.sRGB, red: r + (1 - r) * a, green: g + (1 - g) * a, blue: b + (1 - b) * a, opacity: 1) }
+        let p = TermPalette(bg: at(0.055), grid: Color(.sRGB, red: r, green: g, blue: b, opacity: 0.22), box: at(0.085), row: at(0.085),
+                            fill: at(0.4), border: at(0.6), faint: at(0.28), text: at(1), dim: at(0.7), cable: at(0.95),
+                            bar: at(0.055), selected: toWhite(0.6), keyword: toWhite(0.6), function: toWhite(0.35),
+                            variable: at(0.78), number: at(1), string: at(1), comment: at(0.46), type: toWhite(0.6))
+        hudCache = (v, p)
+        return p
+    }
+    /// The device type as the code skins' box titles show it: `(i/o)`, `(ut)`, `(dy)` …
+    static func categoryTag(_ c: String) -> String {
+        switch c {
+        case "I/O": return "i/o"
+        case "Clock": return "clk"
+        case "Sequencing": return "seq"
+        case "Loop & Grain": return "lg"
+        case "Instruments": return "ins"
+        case "Effects": return "fx"
+        case "Dynamics": return "dy"
+        case "Modulation": return "mod"
+        case "Utility": return "ut"
+        default: return String(c.lowercased().prefix(3))
+        }
+    }
+    static var term: TermPalette { skin == 2 ? termHUD : (light ? termLight : termDark) }
+    /// whether the skin's own colours are light (hud never is)
+    static var looksLight: Bool { code ? (skin == 1 && light) : light }
+
     static var bg: Color { CustomColours.colour(.background) ?? defaultBg }
-    static var defaultBg: Color { light ? Color(white: 0.94) : .black }
-    static var gridDot: Color { CustomColours.gridDot() ?? (light ? Color.black.opacity(0.10) : Color.white.opacity(0.07)) }
+    static var defaultBg: Color { code ? term.bg : (light ? Color(white: 0.94) : .black) }
+    static var gridDot: Color { CustomColours.gridDot() ?? (code ? term.grid : (light ? Color.black.opacity(0.10) : Color.white.opacity(0.07))) }
     /// a custom window colour brings its own tones for everything drawn in and around the boxes
     private static var win: CustomColours.WindowPalette? { CustomColours.windowPalette() }
     /// whether boxes are light (scheme, or a light custom window colour) — for outlines that need contrast
-    static var boxIsLight: Bool { win?.isLight ?? light }
+    static var boxIsLight: Bool { win?.isLight ?? looksLight }
     static var box: Color { win?.box ?? defaultBox }
-    static var defaultBox: Color { light ? Color(white: 0.995) : Color(white: 0.055) }
-    static var border: Color { win?.border ?? (light ? Color(white: 0.72) : Color(white: 0.24)) }
-    static var selected: Color { win?.text ?? (light ? .black : .white) }
-    static var text: Color { win?.text ?? (light ? Color(white: 0.08) : Color(white: 0.92)) }
-    static var dim: Color { win?.dim ?? (light ? Color(white: 0.45) : Color(white: 0.5)) }
-    static var faint: Color { win?.faint ?? (light ? Color(white: 0.72) : Color(white: 0.3)) }
-    static var row: Color { win?.row ?? (light ? Color(white: 0.91) : Color(white: 0.1)) }
-    static var fill: Color { win?.fill ?? (light ? Color(white: 0.78) : Color(white: 0.24)) }
-    static var cable: Color { CustomColours.colour(.cables) ?? defaultCable }
-    static var defaultCable: Color { CustomColours.defaultCable() ?? (light ? Color(white: 0.4) : Color(white: 0.55)) }
-    static var bar: Color { win?.box ?? (light ? Color(white: 0.97) : .black) }
+    static var defaultBox: Color { code ? term.box : (light ? Color(white: 0.995) : Color(white: 0.055)) }
+    static var border: Color { inked(rawBorder) }
+    private static var rawBorder: Color { win?.border ?? (code ? term.border : (light ? Color(white: 0.72) : Color(white: 0.24))) }
+    static var selected: Color { textMode && win != nil ? win!.text : (code ? term.selected : (win?.text ?? (light ? .black : .white))) }
+    static var text: Color { inked(rawText) }
+    private static var rawText: Color { win?.text ?? (code ? term.text : (light ? Color(white: 0.08) : Color(white: 0.92))) }
+    static var dim: Color { inked(rawDim) }
+    private static var rawDim: Color { win?.dim ?? (code ? term.dim : (light ? Color(white: 0.45) : Color(white: 0.5))) }
+    static var faint: Color { inked(rawFaint) }
+    private static var rawFaint: Color { win?.faint ?? (code ? term.faint : (light ? Color(white: 0.72) : Color(white: 0.3))) }
+    /// terminal: rows are the box itself (a custom background's lighter row tone made the dark stripes differ from box to box)
+    static var row: Color { textMode ? box : (win?.row ?? (code ? term.row : (light ? Color(white: 0.91) : Color(white: 0.1)))) }
+    static var fill: Color { inked(rawFill) }
+    private static var rawFill: Color { win?.fill ?? (code ? term.fill : (light ? Color(white: 0.78) : Color(white: 0.24))) }
+    static var cable: Color { inked(rawCable) }
+    private static var rawCable: Color { CustomColours.colour(.cables) ?? defaultCable }
+    static var defaultCable: Color { CustomColours.defaultCable() ?? (code ? term.cable : (light ? Color(white: 0.4) : Color(white: 0.55))) }
+    static var bar: Color { win?.box ?? (code ? term.bar : (light ? Color(white: 0.97) : .black)) }
     /// text drawn on top of a `text`-coloured highlight
-    static var inverse: Color { win?.box ?? (light ? .white : .black) }
+    static var inverse: Color { win?.box ?? (code ? term.box : (light ? .white : .black)) }
     /// alternating-lane shading in the piano / drum roll
-    static var shade: Color { boxIsLight ? Color.black.opacity(0.06) : Color.black.opacity(0.35) }
+    /// (terminal: a faint tint of the ink, not a dark band — dark stripes stood out from the calm screen)
+    static var shade: Color { textMode ? text.opacity(boxIsLight ? 0.035 : 0.045) : (boxIsLight ? Color.black.opacity(0.06) : Color.black.opacity(0.35)) }
+    /// notes in the rolls: the bars' grey in the terminal skins (full ink stood out too hard), text otherwise
+    static var note: Color { code ? text.opacity(inkAlpha(0.5)) : text }
+    /// A see-through amount that turns solid as the contrast goes past the middle (at full contrast bars,
+    /// knobs and notes are full ink).
+    static func inkAlpha(_ base: Double) -> Double { base + (1 - base) * min(max((ink - 0.5) * 2, 0), 1) }
+    /// The contrast of everything drawn on the boxes (colours panel): 0.5 as designed, up to full ink (black on
+    /// light, white on dark) at 1, fading toward the box colour below 0.5. Remembered.
+    nonisolated(unsafe) static var ink: Double = (UserDefaults.standard.object(forKey: "ink") as? Double) ?? 0.5
+    private struct InkKey: Hashable { let c: Color; let ink: Double; let light: Bool }
+    nonisolated(unsafe) private static var inkCache: [InkKey: Color] = [:]
+    static func inked(_ c: Color) -> Color {
+        let k = ink - 0.5
+        guard abs(k) > 0.005 else { return c }
+        let key = InkKey(c: c, ink: ink, light: boxIsLight)
+        if let hit = inkCache[key] { return hit }
+        if inkCache.count > 600 { inkCache.removeAll() }
+        func parts(_ v: UInt32) -> (Double, Double, Double) { (Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255) }
+        let from = parts(rgbValue(c))
+        var to: (Double, Double, Double), a: Double
+        if k > 0 {
+            // more: everything pushed toward full ink — the terminal's lines colour when one is chosen, or black
+            // / white (pushing toward white washed a chosen colour out)
+            if textMode, let lines = CustomColours.colour(.cables) { to = parts(rgbValue(lines)) }
+            else { to = boxIsLight ? (0, 0, 0) : (1, 1, 1) }
+            a = min(k * 2, 1) * 0.9
+        } else {
+            // less: a ceiling on how far anything stands out from the box — the brightest come down first, so
+            // everything ends up equally quiet (pulling all of it part way only hid the quiet parts)
+            let box = parts(rgbValue(rawBox))
+            func lum(_ p: (Double, Double, Double)) -> Double { 0.2126 * p.0 + 0.7152 * p.1 + 0.0722 * p.2 }
+            let full = abs((boxIsLight ? 0 : 1) - lum(box))
+            let cap = full * (1 - min(-k * 2, 1) * 0.8)
+            let d = abs(lum(from) - lum(box))
+            to = box; a = d > cap && d > 0.0001 ? 1 - cap / d : 0
+        }
+        #if os(macOS)
+        let alpha = Double(NSColor(c).alphaComponent)
+        #else
+        var al: CGFloat = 1; UIColor(c).getWhite(nil, alpha: &al); let alpha = Double(al)
+        #endif
+        let out = Color(.sRGB, red: from.0 + (to.0 - from.0) * a, green: from.1 + (to.1 - from.1) * a,
+                        blue: from.2 + (to.2 - from.2) * a, opacity: alpha)
+        inkCache[key] = out
+        return out
+    }
+    private static var rawBox: Color { win?.box ?? defaultBox }
+
+    /// syntax colours: the terminal skin's, or plain text / dim in the classic one
+    static var keyword: Color { inked(rawKeyword) }
+    private static var rawKeyword: Color { textMode && win != nil ? win!.text : code ? term.keyword : rawText }
+    static var function: Color { inked(rawFunction) }
+    private static var rawFunction: Color { textMode && win != nil ? win!.text : code ? term.function : rawText }
+    static var variable: Color { inked(rawVariable) }
+    private static var rawVariable: Color { textMode && win != nil ? win!.dim : code ? term.variable : rawDim }
+    static var number: Color { inked(rawNumber) }
+    private static var rawNumber: Color { textMode && win != nil ? win!.text : code ? term.number : rawText }
+    static var string: Color { inked(rawString) }
+    private static var rawString: Color { textMode && win != nil ? win!.text : code ? term.string : rawText }
+    static var comment: Color { inked(rawComment) }
+    private static var rawComment: Color { textMode && win != nil ? win!.faint : code ? term.comment : rawDim }
     // piano keys keep looking like a piano in both schemes
-    static var keyWhite: Color { boxIsLight ? .white : Color(white: 0.92).opacity(0.85) }
-    static var keyBlack: Color { boxIsLight ? Color(white: 0.15) : .black }
-    static var keyWhiteLit: Color { boxIsLight ? Color(white: 0.62) : Color(white: 0.5) }
-    static var keyBlackLit: Color { boxIsLight ? Color(white: 0.5) : Color(white: 0.92).opacity(0.75) }
+    // (terminal / hud: the keys in the screen's own greys, outlined very pale)
+    static var keyWhite: Color { code ? box : (boxIsLight ? .white : Color(white: 0.92).opacity(0.85)) }
+    static var keyBlack: Color { code ? text.opacity(0.35) : (boxIsLight ? Color(white: 0.15) : .black) }
+    static var keyWhiteLit: Color { code ? text.opacity(0.55) : (boxIsLight ? Color(white: 0.62) : Color(white: 0.5)) }
+    static var keyBlackLit: Color { code ? text.opacity(0.8) : (boxIsLight ? Color(white: 0.5) : Color(white: 0.92).opacity(0.75)) }
+    /// the outline between keys
+    static var keyGap: Color { code ? faint.opacity(0.55) : (boxIsLight ? border : box) }
 
     // the only colours
     static let rec = Color(red: 1.0, green: 0.23, blue: 0.2)
-    static let meterGreen = Color(red: 0.25, green: 0.85, blue: 0.35)
-    static let meterYellow = Color(red: 1.0, green: 0.82, blue: 0.2)
-    static let meterRed = Color(red: 1.0, green: 0.23, blue: 0.2)
+    // meters: green / yellow / red — on hud's one-colour tube, the phosphor at three brightnesses
+    private static let classicGreen = Color(red: 0.25, green: 0.85, blue: 0.35)
+    private static let classicYellow = Color(red: 1.0, green: 0.82, blue: 0.2)
+    private static let classicRed = Color(red: 1.0, green: 0.23, blue: 0.2)
+    // terminal: the meters in the screen's greys too (bright green and yellow shouted over everything)
+    static var meterGreen: Color { skin == 2 ? termHUD.dim : textMode ? fill : classicGreen }
+    static var meterYellow: Color { skin == 2 ? termHUD.text : textMode ? dim : classicYellow }
+    static var meterRed: Color { skin == 2 ? termHUD.selected : classicRed }
 
-    static let mono = Font.system(size: 11, design: .monospaced)
-    static let monoSmall = Font.system(size: 9, design: .monospaced)
-    static let title = Font.system(size: 11, weight: .semibold, design: .monospaced)
+    /// Departure Mono runs 0.636 em wide, SF Mono 0.6: set a touch smaller, every label keeps the width the
+    /// layout was made for (outlet labels pushed their activity lights into the displays).
+    static let pixelFontScale: CGFloat = 0.6 / 0.636
+    /// Every monospaced word in the app: SF Mono, or the pixel font Departure Mono in the terminal skin (one
+    /// weight: bold is the same face).
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        guard code, PixelFont.registered else { return .system(size: size, weight: weight, design: .monospaced) }
+        return .custom(PixelFont.name, fixedSize: size * pixelFontScale)
+    }
+    /// The same for Core Text (native drawing, text fields).
+    static func ctFont(_ size: CGFloat, bold: Bool) -> CTFont {
+        if code && PixelFont.registered { return CTFontCreateWithName(PixelFont.name as CFString, size * pixelFontScale, nil) }
+        #if os(macOS)
+        return NSFont.monospacedSystemFont(ofSize: size, weight: bold ? .semibold : .regular) as CTFont
+        #else
+        return UIFont.monospacedSystemFont(ofSize: size, weight: bold ? .semibold : .regular) as CTFont
+        #endif
+    }
+
+    static var mono: Font { font(11) }
+    static var monoSmall: Font { font(9) }
+    static var title: Font { font(11, .semibold) }
     /// The top bar: one size for every word and number in it, so they all sit on one line.
-    static let barFont = Font.system(size: 10, design: .monospaced)
-    static let barFontBold = Font.system(size: 10, weight: .semibold, design: .monospaced)
+    static var barFont: Font { font(10) }
+    static var barFontBold: Font { font(10, .semibold) }
 }
 
 /// Hardware channel counts the in/out boxes show ports for.
@@ -198,7 +381,9 @@ enum BoxLayout {
         let k = lane - v.first
         if k < 0 { return top }
         if k >= v.shown { return top + CGFloat(v.shown) * v.laneH }
-        return top + CGFloat(k) * v.laneH + v.laneH * (second ? 0.7 : 0.3)
+        // the pair sits together at the lane's middle, a port row apart (like the outlets on other boxes)
+        let half = min(portRow, v.laneH * 0.45) / 2
+        return top + CGFloat(k) * v.laneH + v.laneH / 2 + (second ? half : -half)
     }
 
     /// rack / drumsynth: one drum-roll row. Making the box taller makes the rows taller (the pads keep their size).
@@ -479,5 +664,41 @@ enum BoxLayout {
         if port >= kParamPortBase { return paramInlet(node, spec, hw, port - kParamPortBase) }
         guard port < ports(node, spec, hw).ins.count else { return nil }
         return inlet(node, spec, hw, port)
+    }
+}
+
+/// A text button in the app's own look (the system's grey pill didn't belong in any skin): the skin's font,
+/// a thin frame, filled while pressed, faded when it can't be used.
+struct ThemedButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.monoSmall)
+            .foregroundStyle(configuration.isPressed ? Theme.inverse : Theme.text)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(configuration.isPressed ? Theme.text : Theme.row))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.border, lineWidth: 1))
+            .opacity(enabled ? 1 : 0.35)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A value bar in the app's own look (the same as a box's parameter rows): a track, filled up to the value.
+/// Click or drag anywhere on it.
+struct ThemedBar: View {
+    @Binding var value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Theme.fill.opacity(Theme.code ? 0.12 : 0.35))
+                Rectangle().fill(Theme.code ? Theme.fill.opacity(Theme.inkAlpha(0.4)) : Theme.fill)
+                    .frame(width: g.size.width * CGFloat(min(max(value, 0), 1)))
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                value = Double(min(max(v.location.x / max(g.size.width, 1), 0), 1))
+            })
+        }
+        .frame(height: 12)
     }
 }

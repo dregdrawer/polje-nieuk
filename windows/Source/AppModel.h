@@ -262,6 +262,11 @@ public:
 
     // colours
     void setLight(bool l);
+    /// view > Skin: 0 classic, 1 terminal (remembered)
+    void setSkin(int k);
+    /// the colours panel's contrast (0...1) and hud's phosphor colour (0xRRGGBB), remembered
+    void setInk(double v);
+    void setPhosphor(juce::uint32 rgb);
     void coloursChanged() { CustomColours::version++; changed(); }
 
     // audio callback

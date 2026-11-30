@@ -33,18 +33,42 @@ namespace CustomColours {
 
 namespace Theme {
     extern bool light;
+    /// the skin (view > Skin, remembered): 0 classic, 1 terminal (a text-mode screen), 2 hud (a phosphor CRT)
+    extern int skin;
+    /// terminal or hud: the skins drawn in the pixel font, in capitals
+    inline bool code() { return skin == 1 || skin == 2; }
+    /// terminal: boxes are text-mode windows (a frame, the title in it)
+    inline bool textMode() { return skin == 1; }
+    /// hud: boxes outlined like the readout panels on a scope screen
+    inline bool outlined() { return skin == 2; }
+    inline float radius() { return skin == 2 ? 4.0f : code() ? 0.0f : 3.0f; }
+    /// hud's phosphor colour, 0xRRGGBB (remembered)
+    extern juce::uint32 phosphor;
+    struct Phosphor { const char* name; juce::uint32 rgb; };
+    extern const Phosphor phosphors[5];
+    /// the contrast of everything drawn on the boxes, 0...1, 0.5 as designed (remembered)
+    extern double ink;
+    juce::Colour inked(juce::Colour c);
+    /// a see-through amount that turns solid as the contrast goes past the middle
+    inline float inkAlpha(float base) { return base + (1 - base) * (float) std::clamp((ink - 0.5) * 2, 0.0, 1.0); }
+    /// the device type as the code skins' box titles show it: (i/o), (ut), (dy) ...
+    juce::String categoryTag(const std::string& category);
+    /// syntax colours: the code skins', or text / dim in the classic one
+    juce::Colour keyword(); juce::Colour function(); juce::Colour variable(); juce::Colour number(); juce::Colour string(); juce::Colour comment();
     juce::Colour bg(); juce::Colour defaultBg(); juce::Colour gridDot();
     bool boxIsLight();
     juce::Colour box(); juce::Colour defaultBox(); juce::Colour border(); juce::Colour selected(); juce::Colour text();
     juce::Colour dim(); juce::Colour faint(); juce::Colour row(); juce::Colour fill(); juce::Colour cable();
     juce::Colour defaultCable(); juce::Colour bar(); juce::Colour inverse(); juce::Colour shade();
-    juce::Colour keyWhite(); juce::Colour keyBlack(); juce::Colour keyWhiteLit(); juce::Colour keyBlackLit();
+    /// notes in the rolls (the bars' grey in the code skins)
+    juce::Colour note();
+    juce::Colour keyWhite(); juce::Colour keyBlack(); juce::Colour keyWhiteLit(); juce::Colour keyBlackLit(); juce::Colour keyGap();
     const juce::Colour rec { juce::Colour::fromFloatRGBA(1.0f, 0.23f, 0.2f, 1.0f) };
-    const juce::Colour meterGreen { juce::Colour::fromFloatRGBA(0.25f, 0.85f, 0.35f, 1.0f) };
-    const juce::Colour meterYellow { juce::Colour::fromFloatRGBA(1.0f, 0.82f, 0.2f, 1.0f) };
-    const juce::Colour meterRed { juce::Colour::fromFloatRGBA(1.0f, 0.23f, 0.2f, 1.0f) };
+    /// meters: green / yellow / red — in the code skins the screen's own tones
+    juce::Colour meterGreen(); juce::Colour meterYellow(); juce::Colour meterRed();
     inline juce::Colour white(float w, float a = 1) { return juce::Colour::fromFloatRGBA(w, w, w, a); }
-    /// the monospaced font every word in the app is set in (Menlo on the Mac build, Consolas on Windows)
+    /// the monospaced font every word in the app is set in (Menlo on the Mac build, Consolas on Windows; the pixel
+    /// font in the code skins)
     juce::Font mono(float size, bool bold = false);
 }
 
@@ -60,16 +84,33 @@ using Pt = juce::Point<float>;
 
 struct GC {
     juce::Graphics& g;
-    explicit GC(juce::Graphics& gg) : g(gg) {}
-    void fill(const juce::Path& p, juce::Colour c) { g.setColour(c); g.fillPath(p); }
-    void fill(Rect r, juce::Colour c) { g.setColour(c); g.fillRect(r); }
-    void fillEllipse(Rect r, juce::Colour c) { g.setColour(c); g.fillEllipse(r); }
-    void fillRounded(Rect r, float radius, juce::Colour c) { g.setColour(c); g.fillRoundedRectangle(r, radius); }
+    /// screen pixels per drawing point (the canvas zoom and the display together): zoomed out, marks fade and grey
+    /// (calm) and words too small to read become faint lines. 2 (a normal size) outside the canvas.
+    float ppp = 2;
+    explicit GC(juce::Graphics& gg, float pixelsPerPoint = 2) : g(gg), ppp(pixelsPerPoint) {}
+    /// 1 at a normal size, down to 0.3 as the zoom shrinks the drawing (eased off by the contrast past its middle)
+    static float calm(float ppp, float floor = 0.3f, float from = 0.5f, float span = 1.0f);
+    float calm() const { return calm(ppp); }
+    /// a mark's colour, fainter and greyer when zoomed out
+    juce::Colour ink(juce::Colour c) const;
+    void fill(const juce::Path& p, juce::Colour c);
+    void fill(Rect r, juce::Colour c) { g.setColour(ink(c)); g.fillRect(r); }
+    /// filled plainly in every skin, never faded (a box's background)
+    void fillSolid(Rect r, float radius, juce::Colour c) { g.setColour(c); if (radius > 0) g.fillRoundedRectangle(r, radius); else g.fillRect(r); }
+    void fillEllipse(Rect r, juce::Colour c) { g.setColour(ink(c)); g.fillEllipse(r); }
+    void fillRounded(Rect r, float radius, juce::Colour c) { g.setColour(ink(c)); if (Theme::code() || radius <= 0) g.fillRect(r); else g.fillRoundedRectangle(r, radius); }
     void stroke(const juce::Path& p, juce::Colour c, float width = 1, bool round = false, std::vector<float> dash = {});
-    void strokeRect(Rect r, juce::Colour c, float width = 1) { g.setColour(c); g.drawRect(r, width); }
-    void strokeRounded(Rect r, float radius, juce::Colour c, float width = 1) { g.setColour(c); g.drawRoundedRectangle(r, radius, width); }
-    void strokeEllipse(Rect r, juce::Colour c, float width = 1) { g.setColour(c); g.drawEllipse(r, width); }
-    void line(Pt a, Pt b, juce::Colour c, float width = 1) { g.setColour(c); g.drawLine({ a, b }, width); }
+    /// a stroke at exactly its width in every skin (a knob's lit arc)
+    void strokeWide(const juce::Path& p, juce::Colour c, float width);
+    void strokeRect(Rect r, juce::Colour c, float width = 1) { g.setColour(ink(c)); g.drawRect(r, std::max(width, 1 / ppp)); }
+    void strokeRounded(Rect r, float radius, juce::Colour c, float width = 1) {
+        g.setColour(ink(c));
+        if (Theme::code() || radius <= 0) g.drawRect(r, std::max(width, 1 / ppp)); else g.drawRoundedRectangle(r, radius, std::max(width, 1 / ppp));
+    }
+    void strokeEllipse(Rect r, juce::Colour c, float width = 1) { g.setColour(ink(c)); g.drawEllipse(r, std::max(width, 1 / ppp)); }
+    void line(Pt a, Pt b, juce::Colour c, float width = 1) { g.setColour(ink(c)); g.drawLine({ a, b }, std::max(width, 1 / ppp)); }
+    /// a frame round `r`, `pixels` screen pixels wide, its sides meeting at the corners
+    void frame(Rect r, float pixels, juce::Colour c);
     /// text anchored like SwiftUI's draw(at:anchor:) — ax / ay 0 = left / top, 0.5 = centre, 1 = right / bottom
     void text(const juce::String& s, Pt at, float size, juce::Colour c, bool bold = false, float ax = 0.5f, float ay = 0.5f);
     void textLeft(const juce::String& s, Pt at, float size, juce::Colour c, bool bold = false) { text(s, at, size, c, bold, 0, 0.5f); }

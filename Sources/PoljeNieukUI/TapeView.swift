@@ -117,7 +117,7 @@ final class TapeDisplay: NativeDisplay {
         }
         // guide, head, capstan and pinch roller
         g.fill(circle(guide, 3), with: .color(Theme.fill))
-        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y - 1, width: 16, height: 8), cornerRadius: 2),
+        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y - 1, width: 16, height: 8), cornerRadius: Theme.code ? 0 : 2),
                with: .color(st == 2 ? Theme.rec : Theme.dim))
         g.fill(circle(cap, 2.5), with: .color(Theme.text))
         let roller = CGPoint(x: cap.x, y: cap.y + 5.5)
@@ -208,7 +208,7 @@ final class TapeDisplay: NativeDisplay {
             g.fill(circle(c, rr * 0.18), with: .color(Theme.dim))
         }
         // head, capstan and pinch roller under the tape
-        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y + 1, width: 16, height: 7), cornerRadius: 2),
+        g.fill(Path(roundedRect: CGRect(x: head.x - 8, y: head.y + 1, width: 16, height: 7), cornerRadius: Theme.code ? 0 : 2),
                with: .color(st == 2 ? Theme.rec : Theme.fill))
         let cap = CGPoint(x: w * 0.62, y: cy + CGFloat(R) + 3)
         g.fill(circle(cap, 2.5), with: .color(Theme.text))
@@ -249,9 +249,9 @@ final class TapeDisplay: NativeDisplay {
         let beats = d.readouts[TapeLayout.beatsSlot]
         g.draw(LiveText(beats > 0 ? beatsLabel(beats) : time(len), size: 9, color: Theme.dim), at: CGPoint(x: size.width - 4, y: midY), anchor: .trailing)
         let bar = CGRect(x: label, y: midY - 3, width: size.width - 2 * label, height: 6)
-        g.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(Theme.row))
+        g.fill(Path(roundedRect: bar, cornerRadius: Theme.code ? 0 : 3), with: .color(Theme.row))
         let f = len > 0 ? CGFloat(min(max(pos / len, 0), 1)) : 0
-        g.fill(Path(roundedRect: CGRect(x: bar.minX, y: bar.minY, width: bar.width * f, height: bar.height), cornerRadius: 3),
+        g.fill(Path(roundedRect: CGRect(x: bar.minX, y: bar.minY, width: bar.width * f, height: bar.height), cornerRadius: Theme.code ? 0 : 3),
                with: .color(st == 2 ? Theme.rec.opacity(0.7) : Theme.fill))
         g.fill(Path(CGRect(x: bar.minX + bar.width * f - 0.75, y: bar.minY - 3, width: 1.5, height: bar.height + 6)), with: .color(Theme.text))
     }

@@ -32,7 +32,7 @@ struct RackView: View {
                 // lane names = pad names (tap: select that pad)
                 VStack(spacing: 0) {
                     ForEach(0..<RackLayout.pads, id: \.self) { k in
-                        Text(node.padNames[k]).font(.system(size: 7.5, design: .monospaced))
+                        Text(node.padNames[k]).font(Theme.font(7.5))
                             .foregroundStyle(k == selected ? Theme.text : Theme.dim)
                             .lineLimit(1).truncationMode(.tail)
                             .frame(width: Self.label - 4, height: Self.rollHeight / 16, alignment: .leading)
@@ -72,18 +72,22 @@ struct RackView: View {
         for lane in 0..<RackLayout.pads where lane % 2 == 1 {
             ctx.fill(Path(CGRect(x: 0, y: CGFloat(lane) * rh, width: size.width, height: rh)), with: .color(Theme.shade))
         }
-        ctx.fill(Path(CGRect(x: 0, y: CGFloat(selected) * rh, width: size.width, height: rh)), with: .color(Theme.text.opacity(0.08)))
-        drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"])
+        // the selected lane: a darker band across
+        ctx.fill(Path(CGRect(x: 0, y: CGFloat(selected) * rh, width: size.width, height: rh)), with: .color(Theme.text.opacity(0.16)))
+        if !Theme.code { drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"]) }
         let ps = model.isRunning ? Int(node.readouts[0]) : -1
         if ps >= 0 && ps < len {
             ctx.fill(Path(CGRect(x: CGFloat(ps) * cw, y: 0, width: cw, height: size.height)), with: .color(Theme.text.opacity(0.12)))
         }
         for lane in 0..<RackLayout.pads {
             for s in 0..<len where node.hits[lane * RackLayout.steps + s] > 0.5 {
-                let r = CGRect(x: CGFloat(s) * cw + 1, y: CGFloat(lane) * rh + 1, width: cw - 2, height: rh - 2)
-                ctx.fill(Path(r), with: .color(s == ps ? Theme.text : Theme.text.opacity(0.8)))
+                let r = Theme.code ? GridEditor.cell(ctx, x: CGFloat(s) * cw, y: CGFloat(lane) * rh, w: cw, h: rh)
+                    : CGRect(x: CGFloat(s) * cw + 1, y: CGFloat(lane) * rh + 1, width: cw - 2, height: rh - 2)
+                if Theme.code { ctx.noteCell(r, with: .color(s == ps ? Theme.text : Theme.note)) }
+                else { ctx.pixelRect(r, with: .color(s == ps ? Theme.text : Theme.note.opacity(0.8))) }
             }
         }
+        if Theme.code { drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"]) }    // the grid and frame over the notes
     }
 
     // MARK: pads (4 × 4, pad 1 bottom-left)
@@ -114,7 +118,7 @@ struct RackView: View {
         let solo = (patchNode.params["s\(k + 1)"] ?? 0) > 0.5
         return VStack(alignment: .leading, spacing: 2) {
             let loading = model.loadingPads[patchNode.id]?.contains(k) == true
-            Text(dropPad == k ? "drop to load" : (loading ? "loading…" : node.padNames[k])).font(.system(size: 8.5, design: .monospaced))
+            Text(dropPad == k ? "drop to load" : (loading ? "loading…" : node.padNames[k])).font(Theme.font(8.5))
                 .foregroundStyle(muted ? Theme.faint : (loading ? Theme.dim : Theme.text))
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .topLeading)
             Spacer(minLength: 0)
@@ -150,7 +154,7 @@ struct RackView: View {
 
     func small(_ t: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 8, weight: .bold, design: .monospaced))
+            Text(t).font(Theme.font(8, .bold))
                 .foregroundStyle(on ? Theme.inverse : Theme.dim)
                 .frame(width: 15, height: 12)
                 .background(on ? Theme.text : Theme.box)
@@ -179,7 +183,7 @@ struct DrumSynthView: View {
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
                         ForEach(0..<V, id: \.self) { v in
-                            Text(name(v)).font(.system(size: 8.5, design: .monospaced))
+                            Text(name(v)).font(Theme.font(8.5))
                                 .foregroundStyle(v == selected ? Theme.text : Theme.dim)
                                 .lineLimit(1)
                                 .frame(width: Self.label - 4, height: Self.laneHeight, alignment: .leading)
@@ -221,18 +225,22 @@ struct DrumSynthView: View {
         for lane in 0..<V where lane % 2 == 1 {
             ctx.fill(Path(CGRect(x: 0, y: CGFloat(lane) * rh, width: size.width, height: rh)), with: .color(Theme.shade))
         }
-        ctx.fill(Path(CGRect(x: 0, y: CGFloat(selected) * rh, width: size.width, height: rh)), with: .color(Theme.text.opacity(0.08)))
-        drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"])
+        // the selected lane: a darker band across
+        ctx.fill(Path(CGRect(x: 0, y: CGFloat(selected) * rh, width: size.width, height: rh)), with: .color(Theme.text.opacity(0.16)))
+        if !Theme.code { drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"]) }
         let ps = model.isRunning ? Int(node.readouts[0]) : -1
         if ps >= 0 && ps < len {
             ctx.fill(Path(CGRect(x: CGFloat(ps) * cw, y: 0, width: cw, height: size.height)), with: .color(Theme.text.opacity(0.12)))
         }
         for lane in 0..<V {
             for s in 0..<len where node.hits[lane * DrumSynthLayout.steps + s] > 0.5 {
-                let r = CGRect(x: CGFloat(s) * cw + 1, y: CGFloat(lane) * rh + 1, width: cw - 2, height: rh - 2)
-                ctx.fill(Path(r), with: .color(s == ps ? Theme.text : Theme.text.opacity(0.8)))
+                let r = Theme.code ? GridEditor.cell(ctx, x: CGFloat(s) * cw, y: CGFloat(lane) * rh, w: cw, h: rh)
+                    : CGRect(x: CGFloat(s) * cw + 1, y: CGFloat(lane) * rh + 1, width: cw - 2, height: rh - 2)
+                if Theme.code { ctx.noteCell(r, with: .color(s == ps ? Theme.text : Theme.note)) }
+                else { ctx.pixelRect(r, with: .color(s == ps ? Theme.text : Theme.note.opacity(0.8))) }
             }
         }
+        if Theme.code { drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"]) }    // the grid and frame over the notes
     }
 
     func select(_ v: Int) {
@@ -254,7 +262,7 @@ struct DrumSynthView: View {
         let muted = (patchNode.params["m\(v + 1)"] ?? 0) > 0.5
         let solo = (patchNode.params["s\(v + 1)"] ?? 0) > 0.5
         return VStack(alignment: .leading, spacing: 2) {
-            Text(name(v)).font(.system(size: 8.5, design: .monospaced))
+            Text(name(v)).font(Theme.font(8.5))
                 .foregroundStyle(muted ? Theme.faint : Theme.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -280,7 +288,7 @@ struct DrumSynthView: View {
 
     func small(_ t: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 8, weight: .bold, design: .monospaced))
+            Text(t).font(Theme.font(8, .bold))
                 .foregroundStyle(on ? Theme.inverse : Theme.dim)
                 .frame(width: 15, height: 12)
                 .background(on ? Theme.text : Theme.box)
@@ -294,18 +302,32 @@ struct DrumSynthView: View {
 func drawStepGrid(_ ctx: LiveGC, _ size: CGSize, steps len: Int, division: Float?) {
     let cw = size.width / CGFloat(max(len, 1))
     let beats = Divisions.beats(division ?? Float(Divisions.index("1/16")))     // beats per step
+    // zoomed out the lines dim as they close up, and go: steps, then beats, then bars
+    let stepPx = cw * ctx.pixelsPerPoint
+    let beatPx = stepPx / CGFloat(max(beats, 1e-6))
+    func fade(_ px: CGFloat, from: CGFloat, to: CGFloat) -> Double { Double(min(max((px - from) / (to - from), 0), 1)) }
+    let stepA = fade(stepPx, from: 12, to: 26), beatA = fade(beatPx, from: 14, to: 34), barA = fade(beatPx * 4, from: 40, to: 90)
+    let showSteps = stepA > 0, showBeats = beatA > 0
     for s in 1..<max(len, 1) {
         let pos = Double(s) * beats                       // where this step starts, in beats
         let onBeat = abs(pos - pos.rounded()) < 1e-6
         let onBar = onBeat && Int(pos.rounded()) % 4 == 0
         let x = CGFloat(s) * cw
         if onBar {
-            ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(Theme.dim.opacity(0.7)))
+            if barA > 0 { ctx.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: size.height)), with: .color(Theme.dim.opacity(0.7 * barA))) }
         } else if onBeat {
-            ctx.fill(Path(CGRect(x: x - 0.25, y: 0, width: 0.75, height: size.height)), with: .color(Theme.dim.opacity(0.45)))
-        } else if cw >= 4 {
-            ctx.fill(Path(CGRect(x: x, y: 0, width: 0.5, height: size.height)), with: .color(Theme.faint.opacity(0.45)))
+            if showBeats { ctx.fill(Path(CGRect(x: x - 0.25, y: 0, width: 0.75, height: size.height)), with: .color(Theme.dim.opacity(0.45 * beatA))) }
+        } else if cw >= 4 && showSteps {
+            ctx.fill(Path(CGRect(x: x, y: 0, width: 0.5, height: size.height)), with: .color(Theme.faint.opacity(0.45 * stepA)))
         }
+    }
+    if Theme.code {
+        // terminal / hud: a hairline round the grid, so its extent shows
+        let px = 1 / ctx.pixelsPerPoint, c = Theme.faint.opacity(0.5)
+        ctx.pixelRect(CGRect(x: 0, y: 0, width: size.width, height: px), with: .color(c))
+        ctx.pixelRect(CGRect(x: 0, y: size.height - px, width: size.width, height: px), with: .color(c))
+        ctx.pixelRect(CGRect(x: 0, y: 0, width: px, height: size.height), with: .color(c))
+        ctx.pixelRect(CGRect(x: size.width - px, y: 0, width: px, height: size.height), with: .color(c))
     }
 }
 

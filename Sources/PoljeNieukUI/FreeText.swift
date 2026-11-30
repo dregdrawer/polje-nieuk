@@ -16,7 +16,7 @@ struct FreeText: View {
     @Environment(\.hostedNodes) private var hosted
 
     private var selected: Bool { model.selectedNodes.contains(node.id) }
-    private static let font = Font.system(size: 12, design: .monospaced)
+    private static let font = Theme.font(12)
 
     var body: some View {
         Group {

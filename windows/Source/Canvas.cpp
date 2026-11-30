@@ -225,7 +225,12 @@ std::vector<LivePart> Canvas::partsFor(Item& it) {
                 float a = !std::isfinite(lv) ? 0 : gate[j] ? (lv * 4 > 0.1f ? 1.0f : 0.0f) : std::round(std::clamp(lv * 4, 0.0f, 1.0f) * 4) / 4;
                 float x = rowOutlets ? 8 + 8 + 5 * 5.45f + 14 : w - 10 - textWidth(names[j], 9) - 8;
                 Rect r(x - 3, ys[j] - 3, 6, 6);
-                if (a > 0.02f) g.fillEllipse(r, Theme::text().withMultipliedAlpha(0.35f + 0.65f * a));
+                if (Theme::code() && !rowOutlets) {
+                    // the code skins: the outlet's own label is the light - pale when quiet, full ink when busy
+                    float lw = textWidth(names[j], 9);
+                    g.fillSolid(Rect(w - 10 - lw - 1, ys[j] - 6, lw + 2, 12), 0, Theme::box());
+                    g.textRight(names[j], { w - 10, ys[j] }, 9, Theme::text().withMultipliedAlpha(0.22f + 0.78f * a));
+                } else if (a > 0.02f) g.fillEllipse(r, Theme::text().withMultipliedAlpha(0.35f + 0.65f * a));
                 else g.strokeEllipse(r.reduced(0.5f), Theme::dim().withMultipliedAlpha(0.7f), 1);
             }
         } });
@@ -268,7 +273,7 @@ void Canvas::renderCache(Item& it, float s, float px) {
     {
         juce::Graphics ig(it.cache);
         ig.addTransform(juce::AffineTransform::scale(sp).translated(it.marginPx + it.fracPx.x, it.marginPx + it.fracPx.y));
-        GC g(ig);
+        GC g(ig, sp);
         switch (it.kind) {
             case Item::module:
                 if (it.geo) BoxPainter::paint(g, *it.geo, model, it.selected, it.dropTarget, it.liveRows, it.display.get());
@@ -318,7 +323,7 @@ void Canvas::drawParts(juce::Graphics& g, Item& it, float s, Pt o) {
         juce::Graphics::ScopedSaveState save(g);
         g.reduceClipRegion(sr.getSmallestIntegerContainer());
         g.addTransform(juce::AffineTransform::scale(s).translated(sr.getX(), sr.getY()));
-        GC gc(g);
+        GC gc(g, s * float(juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->scale));
         gc.dimmed(p.lp.dimmed ? 0.35f : 1.0f, [&] { p.lp.draw(gc, { p.lp.rect.getWidth(), p.lp.rect.getHeight() }); });
     }
 }
@@ -336,6 +341,31 @@ std::optional<std::pair<Pt, Pt>> Canvas::cableEnds(const PatchCable& c) {
 
 /// the name of a file being dragged inside the app (from rec's list), beside the pointer
 void Canvas::paintOverChildren(juce::Graphics& g) {
+    if (Theme::skin == 2) {
+        // hud's CRT: scanlines, a darkened rim and the small faults of an old tube (grain, a faint burnt-in line). Fixed,
+        // drawn once per window size into a picture and laid over the canvas.
+        if (crtImage.isNull() || crtImage.getWidth() != getWidth() || crtImage.getHeight() != getHeight() || crtFor != CustomColours::version) {
+            crtFor = CustomColours::version;
+            crtImage = juce::Image(juce::Image::ARGB, std::max(getWidth(), 1), std::max(getHeight(), 1), true);
+            juce::Graphics cg(crtImage);
+            juce::Random rng(0x5EEDC0DE);
+            for (int y = 0; y < getHeight(); y += 3) { cg.setColour(juce::Colours::black.withAlpha(0.22f + 0.08f * rng.nextFloat())); cg.fillRect(0, y, getWidth(), 1); }
+            auto lit = juce::Colour(0xff000000u | Theme::phosphor);
+            int n = getWidth() * getHeight() / 900;
+            for (int k = 0; k < n; ++k) {
+                bool dark = rng.nextFloat() < 0.7f;
+                cg.setColour(dark ? juce::Colours::black.withAlpha(0.35f) : lit.withAlpha(0.12f));
+                cg.fillRect(rng.nextInt(std::max(getWidth(), 1)), rng.nextInt(std::max(getHeight(), 1)), 1, 1);
+            }
+            cg.setColour(lit.withAlpha(0.04f)); cg.fillRect(0, int((0.3f + 0.4f * rng.nextFloat()) * float(getHeight())), getWidth(), 1);
+            float rr = float(std::max(getWidth(), getHeight())) * 0.75f;
+            juce::ColourGradient rim(juce::Colours::transparentBlack, float(getWidth()) / 2, float(getHeight()) / 2,
+                                     juce::Colours::black.withAlpha(0.55f), float(getWidth()) / 2 + rr, float(getHeight()) / 2, true);
+            rim.addColour(0.5, juce::Colours::transparentBlack);
+            cg.setGradientFill(rim); cg.fillAll();
+        }
+        g.drawImageAt(crtImage, 0, 0);
+    }
     if (model.dragLabel.isEmpty()) return;
     GC gc(g);
     auto font = Theme::mono(10);
@@ -368,7 +398,7 @@ void Canvas::paint(juce::Graphics& g) {
     {
         float step = 24 * s;
         while (step < 8) step *= 4;
-        auto col = Theme::gridDot();
+        auto col = Theme::textMode() ? juce::Colours::transparentBlack : Theme::gridDot();   // terminal: a plain background
         int w = getWidth() + int(std::ceil(step)) + 2, h = getHeight() + int(std::ceil(step)) + 2;
         if (gridImage.isNull() || gridStep != step || gridPx != px || gridColour != col || gridW != w || gridH != h) {
             gridStep = step; gridPx = px; gridColour = col; gridW = w; gridH = h;
@@ -396,7 +426,7 @@ void Canvas::paint(juce::Graphics& g) {
         juce::Graphics::ScopedSaveState save(g);
         g.addTransform(juce::AffineTransform::scale(s).translated(o.x, o.y));
         juce::PathStrokeType st(1.0f / s, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
-        g.setColour(Theme::cable());
+        g.setColour(GC(g, s * px).ink(Theme::cable()));     // zoomed out the cables recede like every other line
         g.strokePath(cablePlain, st);
         if (!cableDashed.isEmpty()) {
             if (dashedFor != s) {
@@ -574,6 +604,8 @@ void Canvas::timerCallback() {
         for (auto& p : it.parts) {
             int period = p.lp.smooth ? 2 : 3 * p.lp.every;
             if (!running) period *= 5;
+            // zoomed out the displays are small: about 10 fps, and about 4 fps once the boxes are tiny
+            if (s < 0.35f) period = std::max(period, 15); else if (s < 0.6f) period = std::max(period, 6);
             if (!force && (frame + p.phase) % period != 0) continue;
             bool redraw = true;
             if (p.lp.signature) { auto sig = p.lp.signature(); redraw = sig != p.last; p.last = sig; }
@@ -657,11 +689,15 @@ Canvas::Hit Canvas::region(Item& it, Pt p) {
     auto& geo = *it.geo;
     if (auto port = geo.port(p)) { h.region = Region::port; h.index = port->port; h.output = port->output; return h; }
     if (p.x < 0 || p.x > geo.w || p.y < 0 || p.y > geo.h) return h;
+    // the resize corner: at least a pointer's worth of the screen whatever the zoom
+    if (auto gr = geo.grip()) {
+        float side = std::min(std::max(gr->getWidth(), 18 / std::max(model.viewScale, 0.05f)), std::min(geo.w, geo.h) * 0.45f);
+        if (Rect(geo.w - side, geo.h - side, side, side).contains(p)) { h.region = Region::grip; return h; }
+    }
     if (geo.header().contains(p)) {
         for (auto& [b, r] : geo.buttons) if (r.contains(p)) { h.region = Region::button; h.button = b; return h; }
         h.region = Region::title; return h;
     }
-    if (auto gr = geo.grip(); gr && gr->contains(p)) { h.region = Region::grip; return h; }
     for (auto& [i, r] : geo.triggers()) if (r.contains(p)) { h.region = Region::trigger; h.index = i; return h; }
     for (auto& [i, r] : geo.rows()) if (r.expanded(0, 1.5f).contains(p)) { h.region = Region::row; h.index = i; return h; }
     if (auto d = geo.display(); d && d->contains(p)) { h.region = Region::display; return h; }

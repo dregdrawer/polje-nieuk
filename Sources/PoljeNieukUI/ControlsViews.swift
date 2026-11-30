@@ -154,13 +154,13 @@ struct ControlCell: View {
         let labelH: CGFloat = 14
         let top = max(drawTarget(ctx, size, twoLines: size.height > 110), 0) + 6
         let track = CGRect(x: size.width / 2 - 2, y: top, width: 4, height: max(size.height - labelH - 6 - top, 10))
-        ctx.fill(Path(roundedRect: track, cornerRadius: 2), with: .color(Theme.row))
+        ctx.fill(Path(roundedRect: track, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
         let y = track.maxY - live * track.height
-        ctx.fill(Path(roundedRect: CGRect(x: track.minX, y: y, width: 4, height: track.maxY - y), cornerRadius: 2),
+        ctx.fill(Path(roundedRect: CGRect(x: track.minX, y: y, width: 4, height: track.maxY - y), cornerRadius: Theme.code ? 0 : 2),
                  with: .color(Theme.text.opacity(0.55)))
         let capW = min(size.width - 4, 44)
         let cap = CGRect(x: size.width / 2 - capW / 2, y: y - 6, width: capW, height: 12)
-        ctx.fill(Path(roundedRect: cap, cornerRadius: 2), with: .color(Theme.text))
+        ctx.fill(Path(roundedRect: cap, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.text))
         ctx.fill(Path(CGRect(x: cap.minX + 3, y: y - 0.5, width: cap.width - 6, height: 1)), with: .color(Theme.box))
         ctx.draw(LiveText(fit(size.width < 44 ? label : "\(index + 1)  \(label)", size.width), size: 9, color: Theme.dim),
                  at: CGPoint(x: size.width / 2, y: size.height - labelH / 2), anchor: .center)
@@ -193,9 +193,17 @@ struct ControlCell: View {
         }
         let v = Double(live)
         let lw = max(min(r * 0.18, 4), 2)
-        ctx.stroke(arc(from: start, to: start + sweep), with: .color(Theme.dim.opacity(Theme.boxIsLight ? 0.55 : 0.75)), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
-        if v > 0.001 {
-            ctx.stroke(arc(from: start, to: start + sweep * v), with: .color(Theme.text), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
+        if Theme.code {
+            // terminal / hud: built like the bars, bent round — a dark track and the value in the bars' grey
+            let w = max(lw * 1.6, 4)
+            ctx.strokeWide(arc(from: start, to: start + sweep), with: .color(Theme.fill.opacity(0.12)), lineWidth: w)
+            if v > 0.001 { ctx.strokeWide(arc(from: start, to: start + sweep * v), with: .color(Theme.text.opacity(Theme.inkAlpha(0.75))), lineWidth: w) }
+        } else {
+            // the unlit track: well back from the lit part
+            ctx.stroke(arc(from: start, to: start + sweep), with: .color(Theme.faint.opacity(Theme.boxIsLight ? 0.6 : 0.8)), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
+            if v > 0.001 {
+                ctx.stroke(arc(from: start, to: start + sweep * v), with: .color(Theme.text), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
+            }
         }
         ctx.draw(LiveText(fit(size.width < 44 ? label : "\(index + 1)  \(label)", size.width), size: 9, color: Theme.dim),
                  at: CGPoint(x: size.width / 2, y: size.height - labelH / 2), anchor: .center)

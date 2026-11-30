@@ -42,7 +42,7 @@ public struct PoljeNieukRootView: View {
                     Rectangle().fill(Theme.border).frame(width: 1)
                 }
                 PatchCanvasView(model: model)
-                    .id(model.colourVersion)             // custom colours: redraw the canvas, keep the top bar (and the palette) open
+                    .overlay { if model.skin == 2 { CRTOverlay(version: model.colourVersion) } }
                     .overlay(alignment: .bottomLeading) {
                         if model.helpMode { HelpPanel(model: model) }
                     }
@@ -55,14 +55,15 @@ public struct PoljeNieukRootView: View {
 
             }
         }
-        .id(model.lightScheme)                       // rebuild the content with the new colours (audio keeps running)
+        .id("\(model.skin) \(model.lightScheme)")                     // rebuild the content with the new colours (audio keeps running)
         // the colours panel lives outside the canvas, so redrawing the canvas for a new colour never
         // disturbs the colour picker you're using
         .overlay(alignment: .topTrailing) {
-            if model.showColours { ColourMenu(model: model).padding(.top, 34).menuFrame("colours") }
+            // rebuilt with every colour change: its buttons kept the colours they were first drawn in
+            if model.showColours { ColourMenu(model: model).id(model.colourVersion).padding(.top, 34).menuFrame("colours") }
         }
         .background(Theme.bg)
-        .preferredColorScheme(model.lightScheme ? .light : .dark)
+        .preferredColorScheme(model.lightScheme && model.skin != 2 ? .light : .dark)
         .environment(\.helpModeOn, model.helpMode)
         .tint(Theme.selected)
         .onAppear { model.startAudio() }
@@ -108,6 +109,64 @@ public struct PoljeNieukRootView: View {
 
 /// The tempo in the top bar. Following the modular it just shows the measured tempo ("EXT");
 /// on the internal clock, drag up / down on it to change it (1 BPM per step) or double-click to type one.
+/// hud's CRT: scanlines, a darkened rim and the small faults of an old tube — grain, a few brighter and
+/// duller patches of phosphor, scanlines not all equally dark, a faint burnt-in line. All fixed (the same every
+/// time), drawn once (again only when the window's size changes) and laid on top by the compositor: nothing
+/// under it redraws for it.
+private struct CRTOverlay: View {
+    let version: Int        // redrawn (in the new phosphor) when the colours change
+    var body: some View {
+        ZStack {
+            Canvas { ctx, size in
+                var rng = SeededRandom(seed: 0x5EED_C0DE)
+                // scanlines, each a touch darker or lighter than the next
+                var y: CGFloat = 0
+                while y < size.height {
+                    ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)),
+                             with: .color(.black.opacity(0.22 + 0.08 * rng.unit())))
+                    y += 3
+                }
+                // uneven phosphor: a few wide, faint patches, brighter or duller
+                for _ in 0..<7 {
+                    let c = CGPoint(x: rng.unit() * size.width, y: rng.unit() * size.height)
+                    let r = (0.15 + 0.25 * rng.unit()) * max(size.width, size.height)
+                    let bright = rng.unit() < 0.4
+                    let tone: Color = bright ? Theme.term.text.opacity(0.035) : .black.opacity(0.12)
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
+                             with: .radialGradient(Gradient(colors: [tone, .clear]), center: c, startRadius: 0, endRadius: r))
+                }
+                // grain: specks of dust and dead / lit phosphor
+                var dark = Path(), lit = Path()
+                let n = Int(size.width * size.height / 900)
+                for _ in 0..<n {
+                    let q = CGRect(x: rng.unit() * size.width, y: rng.unit() * size.height, width: 1, height: 1)
+                    if rng.unit() < 0.7 { dark.addRect(q) } else { lit.addRect(q) }
+                }
+                ctx.fill(dark, with: .color(.black.opacity(0.35)))
+                ctx.fill(lit, with: .color(Theme.term.text.opacity(0.12)))
+                // a faint line burnt in across the tube
+                let by = (0.3 + 0.4 * rng.unit()) * size.height
+                ctx.fill(Path(CGRect(x: 0, y: by, width: size.width, height: 1)), with: .color(Theme.term.text.opacity(0.04)))
+            }
+            GeometryReader { g in
+                RadialGradient(colors: [.clear, .clear, .black.opacity(0.55)], center: .center,
+                               startRadius: 0, endRadius: max(g.size.width, g.size.height) * 0.75)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Repeatable random numbers (the CRT's faults sit in the same places every time).
+private struct SeededRandom {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func unit() -> CGFloat {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return CGFloat(state >> 11) / CGFloat(1 << 53)
+    }
+}
+
 struct TempoField: View {
     @ObservedObject var model: AppModel
     @State private var dragStart: Double?
@@ -175,7 +234,10 @@ struct BarState: Equatable {
     var sections: [String]
     var typeHighlights: Set<String>
     var barMenu: String?
+    /// colours / skin: the bar is drawn in them too (it kept the old colour when only they changed)
+    var look: String
     @MainActor init(_ m: AppModel) {
+        look = "\(m.colourVersion) \(m.skin) \(m.hudPhosphor) \(CustomColours.version)"
         running = m.isRunning; lightScheme = m.lightScheme; helpMode = m.helpMode; selectMode = m.selectMode
         showFiles = m.showFiles; hideCables = m.hideCables; showMap = m.showMap; hasUserDefault = m.hasUserDefault
         canUndo = m.canUndo; canRedo = m.canRedo; allCollapsed = m.allCollapsed
@@ -423,6 +485,13 @@ struct TopBar: View, Equatable {
             barMenu("view", alignRight: true, items: {
                 var list = [MenuItem(title: "Hide cables", checked: state.hideCables, action: { model.hideCables.toggle() }),
                             MenuItem(title: "Patch map", checked: state.showMap, action: { model.showMap.toggle() }),
+                            MenuItem(title: "Skin", submenu: Theme.skinNames.indices.map { k in
+                                MenuItem(title: Theme.skinNames[k], checked: model.skin == k, action: { model.skin = k })
+                            } + (model.skin != 2 ? [] : [.divider, .section("hud phosphor")] + Theme.phosphors.indices.map { k in
+                                MenuItem(title: Theme.phosphors[k].name, checked: model.skin == 2 && model.hudPhosphor == Theme.phosphors[k].rgb,
+                                         dot: String(format: "#%06X", Theme.phosphors[k].rgb),
+                                         action: { model.hudPhosphor = Theme.phosphors[k].rgb })
+                            })),
                             MenuItem(title: "Colours…", action: { model.showColours.toggle() }),
                             .divider,
                             MenuItem(title: "Tidy", action: { model.tidy() }),
@@ -441,7 +510,7 @@ struct TopBar: View, Equatable {
                 word("view", on: false)
             }
             .fixedSize()
-            .helpTopic(model, "tb-view", "view", "How the patch is shown: hide the cables, colours, tidy, fold all boxes, frame every box of a type (highlight by type), reset the zoom.")
+            .helpTopic(model, "tb-view", "view", "How the patch is shown: hide the cables, the skin (classic; terminal; hud, a CRT screen in a phosphor colour you pick), colours, tidy, fold all boxes, frame every box of a type (highlight by type), reset the zoom.")
 
             barMenu("file", alignRight: true, items: {
                 [MenuItem(title: "New…", action: { confirmNew = true }),

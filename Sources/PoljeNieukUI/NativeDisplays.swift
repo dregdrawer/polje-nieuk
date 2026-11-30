@@ -121,7 +121,7 @@ final class RecDisplay: NativeDisplay {
                 g.draw(LiveText("recent — drag onto arrange, sampler, looper", size: 7, color: Theme.faint), at: CGPoint(x: 0, y: -5), anchor: .leading)
                 for (k, it) in Recordings.recent(n).enumerated() {
                     let q = CGRect(x: 0, y: CGFloat(k) * Self.rowH, width: size.width, height: Self.rowH - 1)
-                    g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(Theme.row))
+                    g.fill(Path(roundedRect: q, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
                     var name = it.url.deletingPathExtension().lastPathComponent
                     if name.hasPrefix("polje nieuk ") { name = String(name.dropFirst(12)) }
                     let len = it.seconds >= 60 ? String(format: "%d:%02d", Int(it.seconds) / 60, Int(it.seconds) % 60) : String(format: "%.1fs", it.seconds)
@@ -135,7 +135,7 @@ final class RecDisplay: NativeDisplay {
     }
     override func paintStatic(_ g: LiveGC, _ r: CGRect) {
         let b = button(r)
-        g.fill(Path(roundedRect: b, cornerRadius: 2), with: .color(Theme.row))
+        g.fill(Path(roundedRect: b, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
         #if os(iOS)
         let title = "show in Files"
         #else
@@ -461,8 +461,10 @@ final class GridDisplay: NativeDisplay {
         if isRoll {
             list.append(part("scroll", barRect(r), signature: { [weak self] in self?.view?.base ?? 0 }) { [weak self] g, size in
                 guard let self, let v = self.view else { return }
-                g.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 2), with: .color(Theme.row))
-                g.fill(Path(roundedRect: self.thumb(size, base: v.base), cornerRadius: 2), with: .color(Theme.dim))
+                // terminal / hud: square, in the bars' greys
+                let cr: CGFloat = Theme.code ? 0 : 2
+                g.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: cr), with: .color(Theme.code ? Theme.fill.opacity(0.12) : Theme.row))
+                g.fill(Path(roundedRect: self.thumb(size, base: v.base), cornerRadius: cr), with: .color(Theme.code ? Theme.fill.opacity(Theme.inkAlpha(0.4)) : Theme.dim))
             })
             // velocity: a bar under each step where notes start, as tall as their velocity
             list.append(part("velocity", laneRect(r), signature: { [weak self] in
@@ -480,6 +482,14 @@ final class GridDisplay: NativeDisplay {
                     guard let vel = self.stepVelocity(s) else { continue }
                     let h = CGFloat(vel) * (size.height - 2)
                     let x = CGFloat(s) * cw + cw / 2
+                    if Theme.code {
+                        // terminal / hud: a bar like the parameter bars — same greys, a track behind
+                        // as wide as the step, like the notes above it
+                        let col = CGRect(x: CGFloat(s) * cw + 1, y: 1, width: max(cw - 2, 1), height: size.height - 1)
+                        g.pixelRect(col, with: .color(Theme.fill.opacity(0.12)))
+                        g.pixelRect(CGRect(x: col.minX, y: size.height - h, width: col.width, height: h), with: .color(Theme.fill.opacity(Theme.inkAlpha(0.4))))
+                        continue
+                    }
                     g.fill(Path(CGRect(x: x - 0.75, y: size.height - h, width: 1.5, height: h)), with: .color(Theme.text.opacity(0.75)))
                     g.fill(Path(ellipseIn: CGRect(x: x - 2.5, y: size.height - h - 2.5, width: 5, height: 5)), with: .color(Theme.text))
                 }
@@ -648,11 +658,11 @@ final class FMDisplay: NativeDisplay {
     override func paintStatic(_ g: LiveGC, _ r: CGRect) {
         // ◀ name ▶  syx
         for (rect, s) in [(prevRect(r), "◀"), (nextRect(r), "▶")] {
-            g.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(Theme.row))
+            g.fill(Path(roundedRect: rect, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
             g.draw(LiveText(s, size: 9, color: Theme.dim), at: CGPoint(x: rect.midX, y: rect.midY))
         }
         let n = nameRect(r)
-        g.fill(Path(roundedRect: n, cornerRadius: 2), with: .color(Theme.row))
+        g.fill(Path(roundedRect: n, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
         let bank = model.fmVoices(id).bank
         let k = Int(node.data["voice"]?.first ?? 0)
         g.draw(LiveText(fitText(model.fmVoiceName(node), size: 11, width: n.width - 70), size: 11, color: Theme.text, bold: true),
@@ -660,15 +670,15 @@ final class FMDisplay: NativeDisplay {
         g.draw(LiveText(fitText("\(bank) \(k + 1)", size: 9, width: 64), size: 9, color: Theme.dim),
                at: CGPoint(x: n.maxX - 6, y: n.midY), anchor: .trailing)
         let s = syxRect(r)
-        g.stroke(Path(roundedRect: s.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2), with: .color(Theme.border), lineWidth: 1)
+        g.stroke(Path(roundedRect: s.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.border), lineWidth: 1)
         g.draw(LiveText("syx…", size: 9, color: Theme.dim), at: CGPoint(x: s.midX, y: s.midY))
         // operator tabs: the ones you hear (carriers) are filled, the selected one is outlined
         let alg = algorithm
         for op in 0..<6 {
             let t = tab(op, r)
             let carrier = alg.carriers.contains(op)
-            g.fill(Path(roundedRect: t, cornerRadius: 2), with: .color(carrier ? Theme.text.opacity(0.16) : Theme.row))
-            if op == sel { g.stroke(Path(roundedRect: t.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 2), with: .color(Theme.text), lineWidth: 1.5) }
+            g.fill(Path(roundedRect: t, cornerRadius: Theme.code ? 0 : 2), with: .color(carrier ? Theme.text.opacity(0.16) : Theme.row))
+            if op == sel { g.stroke(Path(roundedRect: t.insetBy(dx: 0.75, dy: 0.75), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.text), lineWidth: 1.5) }
             let lvl = Int(value(FMLayout.base(op) + FMLayout.OL).rounded())
             g.draw(LiveText("\(op + 1)", size: 10, color: Theme.text, bold: true), at: CGPoint(x: t.minX + 5, y: t.minY + 8), anchor: .leading)
             g.draw(LiveText("\(lvl)", size: 8, color: Theme.dim), at: CGPoint(x: t.maxX - 4, y: t.minY + 8), anchor: .trailing)
@@ -995,7 +1005,8 @@ final class EQDisplay: NativeDisplay {
         return view
     }
     override func parts(_ r: CGRect) -> [LivePart] {
-        [part("eq", inner(r), every: 2, signature: nil) { [weak self] g, size in self?.eq()?.draw(g, size, band: self?.band) }]
+        // the spectrum moves all the time: the full rate (its background and grid are cached, so it's cheap)
+        [part("eq", inner(r), smooth: true, signature: nil) { [weak self] g, size in self?.eq()?.draw(g, size, band: self?.band) }]
     }
     override func press(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) -> Bool {
         let i = inner(r)
@@ -1115,8 +1126,15 @@ class PadsDisplay: NativeDisplay {
         let rr = rollRect(r)
         for k in 0..<lanes {
             let y = rr.minY + CGFloat(k) * laneHeight + laneHeight / 2
-            g.draw(LiveText(fitText(laneName(k), size: labelSize, width: labelWidth - 6), size: labelSize, color: k == selected ? Theme.text : Theme.dim),
-                   at: CGPoint(x: rr.minX, y: y), anchor: .leading)
+            let name = fitText(laneName(k), size: labelSize, width: labelWidth - 10)
+            if k == selected {
+                // the selected pad: its name in reverse video
+                let band = CGRect(x: rr.minX, y: rr.minY + CGFloat(k) * laneHeight + 0.5, width: labelWidth - 3, height: laneHeight - 1)
+                g.fillRects([band], with: .color(Theme.text))
+                g.draw(LiveText(" " + name, size: labelSize, color: Theme.box, bold: true), at: CGPoint(x: rr.minX + 1, y: y), anchor: .leading)
+            } else {
+                g.draw(LiveText(" " + name, size: labelSize, color: Theme.dim), at: CGPoint(x: rr.minX + 1, y: y), anchor: .leading)
+            }
         }
         for k in 0..<(padRows * padCols) {
             let p = padRect(k, r)
@@ -1153,7 +1171,8 @@ class PadsDisplay: NativeDisplay {
             let sel = k == selected, drop = dropPad == k
             if drop { g.fill(Path(p), with: .color(Theme.text.opacity(0.12))) }
             let lw: CGFloat = drop ? 2.5 : (sel ? 1.5 : 0.5)
-            g.stroke(Path(p.insetBy(dx: lw / 2, dy: lw / 2)), with: .color(sel || drop ? Theme.text : Theme.border), lineWidth: lw)
+            // terminal / hud: softer outlines (the selected pad keeps a clear one)
+            g.stroke(Path(p.insetBy(dx: lw / 2, dy: lw / 2)), with: .color(sel || drop ? Theme.text : (Theme.code ? Theme.faint.opacity(0.7) : Theme.border)), lineWidth: lw)
         }
     }
 

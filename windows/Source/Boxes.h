@@ -34,6 +34,8 @@ namespace BoxPainter {
     void liveRow(GC& g, Pt size, const ParamSpec& ps, float base, float live, bool automated);
     void paintText(GC& g, const PatchNode& n, Pt size, bool selected, bool editing);
     void paintGroup(GC& g, const PatchGroup& group, Pt size, bool selected, bool renaming);
+    /// terminal: the box frame, half a character in from the edges
+    Rect textFrame(float w, float h);
 }
 
 } // namespace pn

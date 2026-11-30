@@ -237,14 +237,19 @@ struct ChordView: View {
             for (k, w) in Self.whites.enumerated() {
                 let x = CGFloat(o * 7 + k) * ww, note = start + o * 12 + w
                 let lit = notes.contains(note)
-                ctx.fill(Path(CGRect(x: x + 0.5, y: top, width: ww - 1, height: h)), with: .color(lit ? Theme.text : Theme.row))
+                // a 2 pt gap between white keys: they stay apart even with the contrast turned up
+                let wr = CGRect(x: x + 1, y: top, width: ww - 2, height: h)
+                ctx.fill(Path(wr), with: .color(lit ? Theme.text : Theme.row))
+                if Theme.code && !lit { ctx.stroke(Path(wr.insetBy(dx: 0.5, dy: 0.5)), with: .color(Theme.keyGap), lineWidth: 1) }   // a very pale outline
                 if lit { ctx.draw(LiveText(label(note), size: 7, color: Theme.box, bold: true), at: CGPoint(x: x + ww / 2, y: top + h - 6)) }
             }
             for b in Self.blacks {
                 let k = Self.whites.firstIndex { $0 > b }! - 1
                 let x = CGFloat(o * 7 + k + 1) * ww - ww * 0.3, note = start + o * 12 + b
                 let lit = notes.contains(note)
-                ctx.fill(Path(CGRect(x: x, y: top, width: ww * 0.6, height: h * 0.6)), with: .color(lit ? Theme.text : Theme.dim))
+                let kr = CGRect(x: x, y: top, width: ww * 0.6, height: h * 0.6)
+                ctx.fill(Path(kr.insetBy(dx: -1, dy: -1)), with: .color(Theme.box))      // a gap round it, like the white keys
+                ctx.fill(Path(kr), with: .color(lit ? Theme.text : (Theme.code ? Theme.keyBlack : Theme.dim)))
                 if lit { ctx.draw(LiveText(label(note), size: 6, color: Theme.box, bold: true), at: CGPoint(x: x + ww * 0.3, y: top + h * 0.6 - 5)) }
             }
         }

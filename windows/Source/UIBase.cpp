@@ -1,5 +1,6 @@
 #include "UIBase.h"
 #include "ModulesFM.h"
+#include <BinaryData.h>
 #include <unordered_map>
 
 namespace pn {
@@ -21,14 +22,22 @@ juce::PropertiesFile& settings() {
 namespace CustomColours {
 int version = 0;
 static const char* names[] = { "background", "windows", "cables" };
-const char* title(Slot s) { return s == background ? "background" : s == windows ? "windows" : "patch cords"; }
-static juce::String key(Slot s) { return juce::String("colour.") + (Theme::light ? "light." : "dark.") + names[s]; }
+const char* title(Slot s) { return s == background ? "background" : s == windows ? "windows" : (Theme::textMode() ? "lines" : "patch cords"); }
+// each skin keeps its own colours (hud's are stored under its old name)
+static juce::String key(Slot s) { return juce::String("colour.") + (Theme::skin == 2 ? "fairlight." : Theme::code() ? "terminal." : "") + (Theme::light ? "light." : "dark.") + names[s]; }
 std::optional<juce::Colour> colour(Slot s) {
-    auto v = settings().getValue(key(s));
-    if (v.isEmpty()) return std::nullopt;
+    // asked for constantly while drawing: read from the settings once per change (version)
+    static int cachedFor = -1;
+    static std::map<juce::String, std::optional<juce::Colour>> cache;
+    if (cachedFor != version) { cache.clear(); cachedFor = version; }
+    auto k = key(s);
+    if (auto it = cache.find(k); it != cache.end()) return it->second;
+    auto& slot = cache[k];
+    auto v = settings().getValue(k);
+    if (v.isEmpty()) return slot = std::nullopt;
     auto parts = juce::StringArray::fromTokens(v, ",", "");
-    if (parts.size() != 4) return std::nullopt;
-    return juce::Colour::fromFloatRGBA(parts[0].getFloatValue(), parts[1].getFloatValue(), parts[2].getFloatValue(), 1.0f);
+    if (parts.size() != 4) return slot = std::nullopt;
+    return slot = juce::Colour::fromFloatRGBA(parts[0].getFloatValue(), parts[1].getFloatValue(), parts[2].getFloatValue(), 1.0f);
 }
 void set(Slot s, std::optional<juce::Colour> c) {
     ++version;
@@ -39,7 +48,19 @@ void resetAll() { for (auto s : { background, windows, cables }) set(s, std::nul
 void schemeChanged() { ++version; }
 bool anyCustom() { return colour(background) || colour(windows) || colour(cables); }
 static double lum(juce::Colour c) { return 0.2126 * c.getFloatRed() + 0.7152 * c.getFloatGreen() + 0.0722 * c.getFloatBlue(); }
+// terminal: the boxes are the background's colour, and everything on them comes from one ink - the "lines"
+// colour (the cords' slot), or light / dark tones of the background when none is chosen
+static std::optional<WindowPalette> terminalPalette() {
+    auto bgC = colour(background), lineC = colour(cables);
+    if (!bgC && !lineC) return std::nullopt;
+    auto box = bgC.value_or(Theme::defaultBox());
+    bool isLight = lum(box) > 0.5;
+    auto ink = lineC.value_or(isLight ? juce::Colours::black : juce::Colours::white);
+    auto tone = [&](float a) { return box.interpolatedWith(ink, a); };
+    return WindowPalette { isLight, tone(0), tone(0), tone(0.3f), tone(0.4f), tone(0.3f), tone(lineC ? 1.0f : 0.9f), tone(0.55f) };
+}
 std::optional<WindowPalette> windowPalette() {
+    if (Theme::textMode()) return terminalPalette();
     auto c = colour(windows);
     if (!c) return std::nullopt;
     bool isLight = lum(*c) > 0.5;
@@ -66,29 +87,121 @@ std::optional<juce::Colour> gridDot() {
 
 namespace Theme {
 bool light = false;
+int skin = 1;
+juce::uint32 phosphor = 0xFFC870;
+double ink = 0.5;
+const Phosphor phosphors[5] = { { "amber", 0xFFC870 }, { "green", 0x5CFF6A }, { "white", 0xE6EEFF }, { "blue", 0x6FD3FF }, { "red", 0xFF6A4A } };
 using namespace CustomColours;
-juce::Colour defaultBg() { return light ? white(0.94f) : juce::Colours::black; }
+namespace {
+struct TermPalette { juce::Colour bg, grid, box, row, fill, border, faint, text, dim, cable, bar, selected, keyword, function, variable, number, string, comment; };
+juce::Colour rgb(juce::uint32 v) { return juce::Colour(0xff000000u | v); }
+// terminal: a text-mode screen (htop, an old file manager) - white and greys on black, or ink on paper.
+// hud: a phosphor screen in one colour of phosphor; every tone is the phosphor at some brightness.
+const TermPalette& term() {
+    static const TermPalette dark { rgb(0x000000), juce::Colours::transparentBlack, rgb(0x000000), rgb(0x000000), rgb(0x5A5A5A), rgb(0x6E6E6E),
+                                    rgb(0x3A3A3A), rgb(0xE6E6E6), rgb(0x8E8E8E), rgb(0x9A9A9A), rgb(0x000000), rgb(0xFFFFFF),
+                                    rgb(0xFFFFFF), rgb(0xFFFFFF), rgb(0xAAAAAA), rgb(0xE6E6E6), rgb(0xE6E6E6), rgb(0x6E6E6E) };
+    static const TermPalette lite { rgb(0xF3F2EC), juce::Colours::transparentBlack, rgb(0xF3F2EC), rgb(0xF3F2EC), rgb(0xCBCBC5), rgb(0x8A8A85),
+                                    rgb(0xC4C4BE), rgb(0x151515), rgb(0x606060), rgb(0x555555), rgb(0xF3F2EC), rgb(0x000000),
+                                    rgb(0x000000), rgb(0x000000), rgb(0x4A4A4A), rgb(0x151515), rgb(0x151515), rgb(0x8A8A85) };
+    static juce::uint32 hudFor = 0xFFFFFFFF;
+    static TermPalette hud;
+    if (skin == 2) {
+        if (hudFor != phosphor) {
+            hudFor = phosphor;
+            auto p = rgb(phosphor);
+            auto at = [&](float a) { return juce::Colour::fromFloatRGBA(p.getFloatRed() * a, p.getFloatGreen() * a, p.getFloatBlue() * a, 1.0f); };
+            auto toWhite = [&](float a) { return p.interpolatedWith(juce::Colours::white, a); };
+            hud = { at(0.055f), p.withAlpha(0.22f), at(0.085f), at(0.085f), at(0.4f), at(0.6f), at(0.28f), at(1), at(0.7f), at(0.95f), at(0.055f),
+                    toWhite(0.6f), toWhite(0.6f), toWhite(0.35f), at(0.78f), at(1), at(1), at(0.46f) };
+        }
+        return hud;
+    }
+    return light ? lite : dark;
+}
+bool looksLight() { return code() ? (skin == 1 && light) : light; }
+}
+juce::Colour defaultBg() { return code() ? term().bg : light ? white(0.94f) : juce::Colours::black; }
 juce::Colour bg() { return colour(background).value_or(defaultBg()); }
-juce::Colour gridDot() { if (auto d = CustomColours::gridDot()) return *d; return light ? juce::Colours::black.withAlpha(0.10f) : juce::Colours::white.withAlpha(0.07f); }
-bool boxIsLight() { if (auto w = windowPalette()) return w->isLight; return light; }
-juce::Colour defaultBox() { return light ? white(0.995f) : white(0.055f); }
+juce::Colour gridDot() { if (auto d = CustomColours::gridDot()) return *d; if (code()) return term().grid; return light ? juce::Colours::black.withAlpha(0.10f) : juce::Colours::white.withAlpha(0.07f); }
+bool boxIsLight() { if (auto w = windowPalette()) return w->isLight; return looksLight(); }
+juce::Colour defaultBox() { return code() ? term().box : light ? white(0.995f) : white(0.055f); }
 juce::Colour box() { if (auto w = windowPalette()) return w->box; return defaultBox(); }
-juce::Colour border() { if (auto w = windowPalette()) return w->border; return light ? white(0.72f) : white(0.24f); }
-juce::Colour selected() { if (auto w = windowPalette()) return w->text; return light ? juce::Colours::black : juce::Colours::white; }
-juce::Colour text() { if (auto w = windowPalette()) return w->text; return light ? white(0.08f) : white(0.92f); }
-juce::Colour dim() { if (auto w = windowPalette()) return w->dim; return light ? white(0.45f) : white(0.5f); }
-juce::Colour faint() { if (auto w = windowPalette()) return w->faint; return light ? white(0.72f) : white(0.3f); }
-juce::Colour row() { if (auto w = windowPalette()) return w->row; return light ? white(0.91f) : white(0.1f); }
-juce::Colour fill() { if (auto w = windowPalette()) return w->fill; return light ? white(0.78f) : white(0.24f); }
-juce::Colour defaultCable() { if (auto d = CustomColours::defaultCable()) return *d; return light ? white(0.4f) : white(0.55f); }
-juce::Colour cable() { return colour(cables).value_or(defaultCable()); }
-juce::Colour bar() { if (auto w = windowPalette()) return w->box; return light ? white(0.97f) : juce::Colours::black; }
-juce::Colour inverse() { if (auto w = windowPalette()) return w->box; return light ? juce::Colours::white : juce::Colours::black; }
-juce::Colour shade() { return boxIsLight() ? juce::Colours::black.withAlpha(0.06f) : juce::Colours::black.withAlpha(0.35f); }
-juce::Colour keyWhite() { return boxIsLight() ? juce::Colours::white : white(0.92f, 0.85f); }
-juce::Colour keyBlack() { return boxIsLight() ? white(0.15f) : juce::Colours::black; }
-juce::Colour keyWhiteLit() { return boxIsLight() ? white(0.62f) : white(0.5f); }
-juce::Colour keyBlackLit() { return boxIsLight() ? white(0.5f) : white(0.92f, 0.75f); }
+static juce::Colour rawBorder() { if (auto w = windowPalette()) return w->border; return code() ? term().border : light ? white(0.72f) : white(0.24f); }
+static juce::Colour rawText() { if (auto w = windowPalette()) return w->text; return code() ? term().text : light ? white(0.08f) : white(0.92f); }
+static juce::Colour rawDim() { if (auto w = windowPalette()) return w->dim; return code() ? term().dim : light ? white(0.45f) : white(0.5f); }
+static juce::Colour rawFaint() { if (auto w = windowPalette()) return w->faint; return code() ? term().faint : light ? white(0.72f) : white(0.3f); }
+static juce::Colour rawFill() { if (auto w = windowPalette()) return w->fill; return code() ? term().fill : light ? white(0.78f) : white(0.24f); }
+juce::Colour border() { return inked(rawBorder()); }
+juce::Colour selected() {
+    if (textMode()) if (auto w = windowPalette()) return w->text;
+    if (code()) return term().selected;
+    if (auto w = windowPalette()) return w->text;
+    return light ? juce::Colours::black : juce::Colours::white;
+}
+juce::Colour text() { return inked(rawText()); }
+juce::Colour dim() { return inked(rawDim()); }
+juce::Colour faint() { return inked(rawFaint()); }
+// terminal: rows are the box itself (a custom background's lighter row tone made the stripes differ from box to box)
+juce::Colour row() { if (textMode()) return box(); if (auto w = windowPalette()) return w->row; return code() ? term().row : light ? white(0.91f) : white(0.1f); }
+juce::Colour fill() { return inked(rawFill()); }
+juce::Colour defaultCable() { if (auto d = CustomColours::defaultCable()) return *d; return code() ? term().cable : light ? white(0.4f) : white(0.55f); }
+juce::Colour cable() { return inked(colour(cables).value_or(defaultCable())); }
+juce::Colour bar() { if (auto w = windowPalette()) return w->box; return code() ? term().bar : light ? white(0.97f) : juce::Colours::black; }
+juce::Colour inverse() { if (auto w = windowPalette()) return w->box; return code() ? term().box : light ? juce::Colours::white : juce::Colours::black; }
+
+// The contrast (colours panel): more pushes everything toward full ink - the terminal's lines colour when one is
+// chosen, or black / white; less puts a ceiling on how far anything stands out from the box, so the brightest come
+// down first and everything ends up equally quiet.
+juce::Colour inked(juce::Colour c) {
+    double k = ink - 0.5;
+    if (std::abs(k) <= 0.005) return c;
+    auto L = [](juce::Colour x) { return 0.2126 * x.getFloatRed() + 0.7152 * x.getFloatGreen() + 0.0722 * x.getFloatBlue(); };
+    auto rawBox = box();
+    juce::Colour to; double a;
+    if (k > 0) {
+        auto lines = textMode() ? colour(cables) : std::nullopt;
+        to = lines ? *lines : (boxIsLight() ? juce::Colours::black : juce::Colours::white);
+        a = std::min(k * 2, 1.0) * 0.9;
+    } else {
+        double full = std::abs((boxIsLight() ? 0.0 : 1.0) - L(rawBox));
+        double cap = full * (1 - std::min(-k * 2, 1.0) * 0.8);
+        double d = std::abs(L(c) - L(rawBox));
+        to = rawBox; a = d > cap && d > 0.0001 ? 1 - cap / d : 0;
+    }
+    return c.interpolatedWith(to.withAlpha(c.getFloatAlpha()), (float) a).withAlpha(c.getFloatAlpha());
+}
+
+juce::String categoryTag(const std::string& c) {
+    if (c == "I/O") return "i/o";
+    if (c == "Clock") return "clk";
+    if (c == "Sequencing") return "seq";
+    if (c == "Loop & Grain") return "lg";
+    if (c == "Instruments") return "ins";
+    if (c == "Effects") return "fx";
+    if (c == "Dynamics") return "dy";
+    if (c == "Modulation") return "mod";
+    if (c == "Utility") return "ut";
+    return juce::String(c).toLowerCase().substring(0, 3);
+}
+static bool termInk() { return textMode() && windowPalette().has_value(); }
+juce::Colour keyword() { return inked(termInk() ? windowPalette()->text : code() ? term().keyword : rawText()); }
+juce::Colour function() { return inked(termInk() ? windowPalette()->text : code() ? term().function : rawText()); }
+juce::Colour variable() { return inked(termInk() ? windowPalette()->dim : code() ? term().variable : rawDim()); }
+juce::Colour number() { return inked(termInk() ? windowPalette()->text : code() ? term().number : rawText()); }
+juce::Colour string() { return inked(termInk() ? windowPalette()->text : code() ? term().string : rawText()); }
+juce::Colour comment() { return inked(termInk() ? windowPalette()->faint : code() ? term().comment : rawDim()); }
+// terminal: a faint tint of the ink, not a dark band
+juce::Colour shade() { if (textMode()) return text().withAlpha(boxIsLight() ? 0.035f : 0.045f); return boxIsLight() ? juce::Colours::black.withAlpha(0.06f) : juce::Colours::black.withAlpha(0.35f); }
+juce::Colour note() { return code() ? text().withMultipliedAlpha(inkAlpha(0.5f)) : text(); }
+juce::Colour keyWhite() { return code() ? box() : boxIsLight() ? juce::Colours::white : white(0.92f, 0.85f); }
+juce::Colour keyBlack() { return code() ? text().withMultipliedAlpha(0.35f) : boxIsLight() ? white(0.15f) : juce::Colours::black; }
+juce::Colour keyWhiteLit() { return code() ? text().withMultipliedAlpha(0.55f) : boxIsLight() ? white(0.62f) : white(0.5f); }
+juce::Colour keyBlackLit() { return code() ? text().withMultipliedAlpha(0.8f) : boxIsLight() ? white(0.5f) : white(0.92f, 0.75f); }
+juce::Colour keyGap() { return code() ? faint().withMultipliedAlpha(0.55f) : boxIsLight() ? border() : box(); }
+juce::Colour meterGreen() { return skin == 2 ? term().dim : textMode() ? fill() : juce::Colour::fromFloatRGBA(0.25f, 0.85f, 0.35f, 1.0f); }
+juce::Colour meterYellow() { return skin == 2 ? term().text : textMode() ? dim() : juce::Colour::fromFloatRGBA(1.0f, 0.82f, 0.2f, 1.0f); }
+juce::Colour meterRed() { return skin == 2 ? term().selected : juce::Colour::fromFloatRGBA(1.0f, 0.23f, 0.2f, 1.0f); }
 
 static juce::String family() {
    #if JUCE_WINDOWS
@@ -106,10 +219,15 @@ juce::Font mono(float size, bool bold) {
    #endif
     // looked up once per size: finding a font by name on every line of text was a large part of drawing
     static std::map<int, juce::Font> cache;
-    int key = int(std::round(size * 100)) * 2 + (bold ? 1 : 0);
+    int key = (int(std::round(size * 100)) * 2 + (bold ? 1 : 0)) * 2 + (code() ? 1 : 0);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     if (cache.size() > 400) cache.clear();
+    if (code()) {   // the pixel font Departure Mono (SIL OFL 1.1, Source/fonts), carried in the app; one weight
+        static auto face = juce::Typeface::createSystemTypefaceFor(BinaryData::DepartureMonoRegular_otf, BinaryData::DepartureMonoRegular_otfSize);
+        // drawn a touch smaller (0.636 em wide, SF Mono 0.6): labels keep the widths the layout was made for
+        return cache.emplace(key, juce::Font(juce::FontOptions(face).withHeight(size * 0.6f / 0.636f))).first->second;
+    }
     return cache.emplace(key, juce::Font(juce::FontOptions(family(), size * k, bold ? juce::Font::bold : juce::Font::plain))).first->second;
 }
 }
@@ -120,7 +238,7 @@ struct ShapedLine { juce::GlyphArrangement glyphs; float width, ascent, height; 
 struct CharGlyph { std::optional<juce::PositionedGlyph> glyph; float advance; };
 static const CharGlyph& charGlyph(juce::juce_wchar ch, float size, bool bold) {
     static std::unordered_map<uint64_t, CharGlyph> cache;
-    uint64_t key = (uint64_t(ch) << 32) | (uint64_t(int(std::round(size * 100))) << 1) | (bold ? 1u : 0u);
+    uint64_t key = (uint64_t(ch) << 32) | (uint64_t(int(std::round(size * 100))) << 2) | (Theme::code() ? 2u : 0u) | (bold ? 1u : 0u);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     auto f = Theme::mono(size, bold);
@@ -134,7 +252,7 @@ static const CharGlyph& charGlyph(juce::juce_wchar ch, float size, bool bold) {
 
 static const ShapedLine& shaped(const juce::String& s, float size, bool bold) {
     static std::unordered_map<std::string, ShapedLine> cache;
-    std::string key = std::to_string(int(std::round(size * 100)) * 2 + (bold ? 1 : 0)) + "|" + s.toStdString();
+    std::string key = std::to_string((int(std::round(size * 100)) * 2 + (bold ? 1 : 0)) * 2 + (Theme::code() ? 1 : 0)) + "|" + s.toStdString();
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     if (cache.size() > 6000) cache.clear();
@@ -167,28 +285,68 @@ juce::String fitText(const juce::String& s, float size, float width, bool bold) 
 
 // ---------------------------------------------------------------- GC
 
+float GC::calm(float ppp, float floor, float from, float span) {
+    float c = std::clamp((ppp - from) / span, floor, 1.0f);
+    float keep = (float) std::clamp((Theme::ink - 0.5) * 2, 0.0, 1.0);
+    return c + (1 - c) * keep;
+}
+juce::Colour GC::ink(juce::Colour c) const {
+    float k = calm();
+    if (k >= 0.999f) return c;
+    // fainter, and the colour drains out too (a red record light goes grey from afar)
+    float grey = 0.2126f * c.getFloatRed() + 0.7152f * c.getFloatGreen() + 0.0722f * c.getFloatBlue();
+    float d = std::clamp((1 - k) / 0.6f, 0.0f, 1.0f);
+    return juce::Colour::fromFloatRGBA(c.getFloatRed() + (grey - c.getFloatRed()) * d, c.getFloatGreen() + (grey - c.getFloatGreen()) * d,
+                                       c.getFloatBlue() + (grey - c.getFloatBlue()) * d, c.getFloatAlpha() * k);
+}
+
+void GC::fill(const juce::Path& p, juce::Colour c) { g.setColour(ink(c)); g.fillPath(p); }
+
 void GC::stroke(const juce::Path& p, juce::Colour c, float width, bool round, std::vector<float> dash) {
-    g.setColour(c);
+    g.setColour(ink(c));
+    if (Theme::code()) { width = std::min(width, 1.0f); round = false; }   // the code skins: thin, hard-cornered lines
+    width = std::max(width, 1 / ppp);                                     // never thinner than a screen pixel
     juce::PathStrokeType st(width, juce::PathStrokeType::curved, round ? juce::PathStrokeType::rounded : juce::PathStrokeType::butt);
     if (dash.empty()) { g.strokePath(p, st); return; }
     juce::Path d;
     st.createDashedStroke(d, p, dash.data(), int(dash.size()));
     g.fillPath(d);
 }
+void GC::strokeWide(const juce::Path& p, juce::Colour c, float width) {
+    g.setColour(ink(c));
+    g.strokePath(p, juce::PathStrokeType(std::max(width, 1 / ppp), juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+}
+void GC::frame(Rect r, float pixels, juce::Colour c) {
+    float w = std::max(pixels, 1.0f) / ppp;
+    if (r.getWidth() <= 2 * w || r.getHeight() <= 2 * w) return;
+    g.setColour(ink(c));
+    g.fillRect(r.withHeight(w)); g.fillRect(r.withTop(r.getBottom() - w));
+    g.fillRect(Rect(r.getX(), r.getY() + w, w, r.getHeight() - 2 * w)); g.fillRect(Rect(r.getRight() - w, r.getY() + w, w, r.getHeight() - 2 * w));
+}
 
-void GC::text(const juce::String& s, Pt at, float size, juce::Colour c, bool bold, float ax, float ay) {
-    if (s.isEmpty()) return;
+void GC::text(const juce::String& s0, Pt at, float size, juce::Colour c, bool bold, float ax, float ay) {
+    if (s0.isEmpty()) return;
+    auto s = Theme::code() ? s0.toUpperCase() : s0;     // the code skins write in capitals
+    // too small to read (zoomed out): a faint line where the words are, instead of a speckle of letters
+    if (size * ppp < 5) {
+        float w = textWidth(s, size), h = std::max(size * 0.3f, 1 / ppp);
+        g.setColour(ink(c).withMultipliedAlpha(0.35f));
+        g.fillRect(Rect(at.x - ax * w, at.y - ay * size + size * 0.35f, w, h));
+        return;
+    }
     auto& l = shaped(s, size, bold);
     float x = at.x - ax * l.width, top = at.y - ay * l.height;
-    g.setColour(c);
+    // the words recede too when zoomed out, more gently than the marks
+    float tk = calm(ppp, 0.35f, 0.3f, 0.9f);
+    g.setColour(tk >= 0.999f ? c : c.withMultipliedAlpha(tk));
     l.glyphs.draw(g, juce::AffineTransform::translation(x, top + l.ascent));
 }
 
 void GC::fillGradient(Rect r, const std::vector<std::pair<juce::Colour, float>>& stops, float upTo) {
     Rect shown = r.withWidth(r.getWidth() * std::clamp(upTo, 0.0f, 1.0f));
     if (shown.getWidth() <= 0 || stops.empty()) return;
-    juce::ColourGradient grad(stops.front().first, r.getX(), r.getCentreY(), stops.back().first, r.getRight(), r.getCentreY(), false);
-    for (size_t i = 1; i + 1 < stops.size(); ++i) grad.addColour(stops[i].second, stops[i].first);
+    juce::ColourGradient grad(ink(stops.front().first), r.getX(), r.getCentreY(), ink(stops.back().first), r.getRight(), r.getCentreY(), false);
+    for (size_t i = 1; i + 1 < stops.size(); ++i) grad.addColour(stops[i].second, ink(stops[i].first));
     g.setGradientFill(grad);
     g.fillRect(shown);
 }
@@ -591,13 +749,13 @@ void drawMeter(GC& g, Rect r, float level) {
     float db = 20 * std::log10(std::max(fin(level), 1e-5f));
     float f = std::clamp((db + 60) / 60, 0.0f, 1.0f);
     g.fill(r, Theme::row());
-    g.fillGradient(r, { { Theme::meterGreen, 0 }, { Theme::meterGreen, 0.7f }, { Theme::meterYellow, 0.88f }, { Theme::meterRed, 1 } }, f);
+    g.fillGradient(r, { { Theme::meterGreen(), 0 }, { Theme::meterGreen(), 0.7f }, { Theme::meterYellow(), 0.88f }, { Theme::meterRed(), 1 } }, f);
 }
 
 void drawGainReduction(GC& g, Rect r, float db) {
     g.fill(r, Theme::row());
     float w = r.getWidth() * std::clamp(db / 24, 0.0f, 1.0f);
-    g.fill(Rect(r.getRight() - w, r.getY(), w, r.getHeight()), Theme::meterYellow);
+    g.fill(Rect(r.getRight() - w, r.getY(), w, r.getHeight()), Theme::meterYellow());
 }
 
 namespace LiveSig {

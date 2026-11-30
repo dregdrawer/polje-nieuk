@@ -50,9 +50,16 @@ struct ScopeView: View {
             full = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1].first { $0 >= m * 1.05 } ?? 1
         }
         func y(_ v: Float) -> CGFloat { top + CGFloat(0.5 - min(max(fin(v) / full, -1), 1) * 0.5) * h }
-        ctx.fill(Path(CGRect(x: 0, y: top, width: w, height: h)), with: .color(Theme.row))
-        for k in 1..<4 { ctx.fill(Path(CGRect(x: 0, y: top + h * CGFloat(k) / 4, width: w, height: 0.5)), with: .color(Theme.faint)) }
-        for k in 1..<8 { ctx.fill(Path(CGRect(x: w * CGFloat(k) / 8, y: top, width: 0.5, height: h)), with: .color(Theme.faint.opacity(0.5))) }
+        // the screen and its graticule don't move: drawn once (LiveGC.cached)
+        ctx.cached(StillKey(node: ObjectIdentifier(node), part: 0, values: [Float(top)]), size) { ctx in
+            ctx.fill(Path(CGRect(x: 0, y: top, width: w, height: h)), with: .color(Theme.row))
+            // the graticule fades as the zoom shrinks it, and goes
+            let a = Double(min(max((w / 8 * ctx.pixelsPerPoint - 10) / 24, 0), 1))
+            if a > 0 {
+                for k in 1..<4 { ctx.fill(Path(CGRect(x: 0, y: top + h * CGFloat(k) / 4, width: w, height: 0.5)), with: .color(Theme.faint.opacity(a))) }
+                for k in 1..<8 { ctx.fill(Path(CGRect(x: w * CGFloat(k) / 8, y: top, width: 0.5, height: h)), with: .color(Theme.faint.opacity(0.5 * a))) }
+            }
+        }
         // traces: B under A
         for c in [1, 0] where (c == 0 ? hasA : hasB) {
             // one path: down each pixel column's range and on to the next (cheap, nothing between pixels lost)

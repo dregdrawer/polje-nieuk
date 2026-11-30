@@ -163,7 +163,7 @@ final class SpectrumAnalyzer {
     /// The display redraws at up to 120 Hz; the FFT only needs ~30.
     func updateIfDue(from src: SpectrumSource) {
         let now = CACurrentMediaTime()
-        guard now - last >= 1.0 / 30 else { return }
+        guard now - last >= 1.0 / 45 else { return }     // a little under the 30 fps redraw, so timer jitter never skips a frame
         last = now
         update(from: src)
     }
@@ -176,7 +176,7 @@ final class SpectrumAnalyzer {
     /// The input side of an eq.
     func updateIfDue(input src: InputSpectrumSource) {
         let now = CACurrentMediaTime()
-        guard now - lastIn >= 1.0 / 30 else { return }
+        guard now - lastIn >= 1.0 / 45 else { return }
         lastIn = now
         input.withUnsafeMutableBufferPointer { src.copyRecentInput(into: $0.baseAddress!, count: Self.n) }
         analyze()
@@ -217,6 +217,10 @@ struct EQCurveView: View {
     let spec: ModuleSpec
     var analyzer = SpectrumAnalyzer()
     var analyzerIn = SpectrumAnalyzer()       // what goes in (the eq's own input)
+    /// The response curve, made again only when a band (or the size) changes: working it out for every pixel
+    /// column on every frame was most of an eq's drawing.
+    final class Curve { var key: [Float] = []; var size: CGSize = .zero; var path = Path() }
+    let curve = Curve()
     @State var dragBand: Int?
 
     static let fLo = 20.0, fHi = 20000.0, range: Double = 18
@@ -293,13 +297,17 @@ struct EQCurveView: View {
 
     func draw(_ ctx: LiveGC, _ size: CGSize, band dragBand: Int?) {
         let w = size.width, h = size.height
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
-        // grid: decades and ±12 dB
-        for fr in [100.0, 1000, 10000] {
-            ctx.fill(Path(CGRect(x: x(fr, w), y: 0, width: 0.5, height: h)), with: .color(Theme.faint.opacity(0.6)))
-        }
-        for db in [-12.0, 0, 12] {
-            ctx.fill(Path(CGRect(x: 0, y: y(db, h), width: w, height: 0.5)), with: .color(db == 0 ? Theme.dim.opacity(0.7) : Theme.faint.opacity(0.6)))
+        // the background and grid (decades and ±12 dB) don't move: drawn once (LiveGC.cached)
+        ctx.cached(StillKey(node: ObjectIdentifier(node), part: 0, values: []), size) { ctx in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
+            // the grid fades as the zoom shrinks it, and goes
+            let a = Double(min(max((w / 6 * ctx.pixelsPerPoint - 10) / 24, 0), 1))
+            for fr in [100.0, 1000, 10000] where a > 0 {
+                ctx.fill(Path(CGRect(x: x(fr, w), y: 0, width: 0.5, height: h)), with: .color(Theme.faint.opacity(0.6 * a)))
+            }
+            for db in [-12.0, 0, 12] where a > 0 {
+                ctx.fill(Path(CGRect(x: 0, y: y(db, h), width: w, height: 0.5)), with: .color(db == 0 ? Theme.dim.opacity(0.7 * a) : Theme.faint.opacity(0.6 * a)))
+            }
         }
         // live spectrum, only when something is patched in and audio is running: what goes in, filled;
         // what comes out (after the bands), as an outline over it
@@ -314,15 +322,19 @@ struct EQCurveView: View {
         }
         // response curve
         let p = node.params
-        var path = Path()
-        let steps = Int(w)
-        for i in 0...steps {
-            let fr = f(CGFloat(i), w)
-            let db = ParametricEQ.responseDB({ p[$0] }, freq: fr, sampleRate: sampleRate)
-            let pt = CGPoint(x: CGFloat(i), y: y(db.isFinite ? db : 0, h))
-            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        let key = (0..<spec.params.count).map { p[$0] }
+        if key != curve.key || size != curve.size {
+            var path = Path()
+            let steps = Int(w)
+            for i in 0...steps {
+                let fr = f(CGFloat(i), w)
+                let db = ParametricEQ.responseDB({ p[$0] }, freq: fr, sampleRate: sampleRate)
+                let pt = CGPoint(x: CGFloat(i), y: y(db.isFinite ? db : 0, h))
+                if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+            }
+            curve.key = key; curve.size = size; curve.path = path
         }
-        ctx.stroke(path, with: .color(Theme.text), lineWidth: 1.4)
+        ctx.stroke(curve.path, with: .color(Theme.text), lineWidth: 1.4)
         // band points
         for (b, pt) in bandPoints(size) {
             let r: CGFloat = dragBand == b ? 7 : 5

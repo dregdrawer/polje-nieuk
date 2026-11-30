@@ -347,6 +347,9 @@ const std::set<std::string> AppModel::patternKinds { "rack", "drumsynth", "drums
 AppModel::AppModel() {
     auto& s = settings();
     lightScheme = Theme::light = s.getBoolValue("lightScheme", false);
+    Theme::skin = std::clamp(s.getIntValue("skin", 1), 0, 2);              // terminal by default
+    Theme::ink = std::clamp(s.getDoubleValue("ink", 0.5), 0.0, 1.0);
+    Theme::phosphor = juce::uint32(s.getIntValue("hudPhosphorRGB", 0xFFC870)) & 0xFFFFFFu;
     hideCables = s.getBoolValue("hideCables", false);
     showMap = s.getBoolValue("showMap", false);
     for (auto& c : juce::StringArray::fromLines(s.getValue("typeHighlights"))) if (c.isNotEmpty()) typeHighlights.insert(c.toStdString());
@@ -1680,6 +1683,27 @@ void AppModel::removeFolder(const juce::File& f) {
 void AppModel::hoverHelp(const HelpTopic& t, bool inside) {
     helpTopics.erase(std::remove(helpTopics.begin(), helpTopics.end(), t), helpTopics.end());
     if (inside) helpTopics.push_back(t);
+    changed();
+}
+
+void AppModel::setInk(double v) {
+    Theme::ink = std::clamp(v, 0.0, 1.0);
+    CustomColours::schemeChanged();
+    settings().setValue("ink", Theme::ink);
+    changed();
+}
+
+void AppModel::setPhosphor(juce::uint32 rgb) {
+    Theme::phosphor = rgb & 0xFFFFFFu;
+    CustomColours::schemeChanged();
+    settings().setValue("hudPhosphorRGB", int(Theme::phosphor));
+    changed();
+}
+
+void AppModel::setSkin(int k) {
+    Theme::skin = std::clamp(k, 0, 2);
+    CustomColours::schemeChanged();
+    settings().setValue("skin", Theme::skin);
     changed();
 }
 

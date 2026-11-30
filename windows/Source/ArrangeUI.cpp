@@ -34,13 +34,13 @@ namespace ArrangeViews {
     /// fades in as it opens up (gridFade), so the grid keeps getting finer as you zoom.
     static double gridStep(float ppb) {
         double step = 1.0 / 64;
-        while (float(step) * ppb < 14 && step < 64) step *= 2;
+        while (float(step) * ppb < 30 && step < 1024) step *= 2;   // (on-screen points: zooming out thins the grid)
         return step;
     }
     static float gridFade(float ppb) {
         double step = gridStep(ppb);
         if (step <= 1.0 / 64) return 0;
-        return std::clamp((float(step / 2) * ppb - 7) / 7, 0.0f, 1.0f);
+        return std::clamp((float(step / 2) * ppb - 15) / 15, 0.0f, 1.0f);
     }
     static double snap(const PatchNode& n, float ppb) {
         auto it = n.params.find("snap");
@@ -193,13 +193,21 @@ public:
         if (!chrome) {
             g.fill(ru, Theme::row());
             float lx0 = std::max(geo.x(la, v), geo.area().getX()), lx1 = std::min(geo.x(lb, v), geo.area().getRight());
-            if (lx1 > lx0) g.fill(Rect(lx0 + o.x, ru.getY(), lx1 - lx0, ru.getHeight()), loopOn ? Theme::fill() : Theme::faint().withMultipliedAlpha(0.5f));
+            if (lx1 > lx0) {
+                Rect lr(lx0 + o.x, ru.getY(), lx1 - lx0, ru.getHeight());
+                // the code skins: a tint (the bar numbers on it always show) and a hairline frame round it
+                g.fill(lr, Theme::code() ? Theme::text().withMultipliedAlpha(loopOn ? 0.18f : 0.07f) : (loopOn ? Theme::fill() : Theme::faint().withMultipliedAlpha(0.5f)));
+                if (Theme::code()) g.frame(lr, 1, Theme::text().withMultipliedAlpha(loopOn ? 0.7f : 0.35f));
+            }
         }
-        double step = ArrangeViews::gridStep(v.ppb);
-        float barPx = 4 * v.ppb;
-        int labelEvery = barPx >= 40 ? 1 : (barPx >= 20 ? 2 : (barPx >= 10 ? 4 : (barPx >= 5 ? 8 : 16)));
+        // spaced by how far apart lines are on screen: zooming out (the timeline or the canvas) thins the grid
+        float screenPPB = v.ppb * std::max(model.viewScale, 0.01f);
+        double step = ArrangeViews::gridStep(screenPPB);
+        float barPx = 4 * screenPPB;
+        int labelEvery = 1;
+        while (float(labelEvery) * barPx < 40 && labelEvery < 256) labelEvery *= 2;
         double b0 = geo.beat(geo.area().getX(), v), b1 = geo.beat(geo.area().getRight(), v);
-        float fade = ArrangeViews::gridFade(v.ppb);
+        float fade = ArrangeViews::gridFade(screenPPB);
         double walk = fade > 0 ? step / 2 : step;
         juce::Path minor, beats, bars, fine;
         auto areaS = at(geo.area());
@@ -212,7 +220,7 @@ public:
                 juce::Rectangle<float> line(xx, areaS.getY(), isBar ? 0.75f : 0.5f, areaS.getHeight());
                 (std::fmod(b, step) != 0 ? fine : isBar ? bars : isBeat ? beats : minor).addRectangle(line);
                 if (isBar) { int bar = int(b / 4); if (bar % labelEvery == 0) g.textLeft(juce::String(bar + 1), { xx + 3, ru.getCentreY() }, 8, Theme::text()); }
-                else if (isBeat && v.ppb >= 36) g.textLeft(juce::String(int(b / 4) + 1) + "." + juce::String(int(std::fmod(b, 4.0)) + 1), { xx + 2, ru.getCentreY() }, 7, Theme::dim());
+                else if (isBeat && screenPPB >= 36) g.textLeft(juce::String(int(b / 4) + 1) + "." + juce::String(int(std::fmod(b, 4.0)) + 1), { xx + 2, ru.getCentreY() }, 7, Theme::dim());
             }
         }
         // lanes and their headers
@@ -244,13 +252,15 @@ public:
         }
         if (chrome) {
             // scrollbars
-            auto hb = at(geo.hbar());
+            // the code skins: square and slimmer (the same places to grab)
+            float slim = Theme::code() ? 2.0f : 0.0f;
+            auto hb = at(geo.hbar()).reduced(0, slim);
             g.fillRounded(hb, 3, Theme::row());
             double total = contentBeats(*n, geo, v);
             float tx = hb.getX() + hb.getWidth() * float(v.scroll / total);
             float tw = std::max(hb.getWidth() * float(double(geo.area().getWidth() / v.ppb) / total), 12.0f);
             g.fillRounded(Rect(std::min(tx, hb.getRight() - tw), hb.getY() + 1, tw, hb.getHeight() - 2), 3, Theme::fill());
-            auto vb = at(geo.vbar());
+            auto vb = at(geo.vbar()).reduced(slim, 0);
             g.fillRounded(vb, 3, Theme::row());
             float th = vb.getHeight() * float(geo.shown) / float(geo.tracks), ty = vb.getY() + vb.getHeight() * float(geo.first) / float(geo.tracks);
             g.fillRounded(Rect(vb.getX() + 1, ty, vb.getWidth() - 2, th), 3, geo.shown < geo.tracks ? Theme::fill() : Theme::faint().withMultipliedAlpha(0.4f));
@@ -275,7 +285,8 @@ public:
             for (double b : { la, lb }) {
                 float xx = geo.x(b, v) + o.x;
                 if (xx < areaS.getX() - 1 || xx > areaS.getRight() + 1) continue;
-                g.fill(Rect(xx - 0.75f, areaS.getY(), 1.5f, areaS.getHeight()), loopOn ? Theme::selected().withAlpha(0.8f) : Theme::dim().withAlpha(0.5f));
+                if (Theme::code()) g.fill(Rect(xx - 0.5f, areaS.getY(), 1, areaS.getHeight()), Theme::text().withMultipliedAlpha(loopOn ? 0.45f : 0.2f));
+                else g.fill(Rect(xx - 0.75f, areaS.getY(), 1.5f, areaS.getHeight()), loopOn ? Theme::selected().withAlpha(0.8f) : Theme::dim().withAlpha(0.5f));
             }
             if (v.range) {
                 auto rg = *v.range;
@@ -362,7 +373,8 @@ public:
     /// One clip: its box, the waveform (summaries when zoomed out, samples zoomed in), fades, name.
     void drawClip(GC& g, Rect q, const ArrangeClip& c, std::shared_ptr<ClipAudio> a, double spbSec, const ArrangeViewState& v,
                   Rect area, bool selected, const juce::String& label, bool missing, bool ghost) {
-        g.fillRounded(q, 2, Theme::fill().withMultipliedAlpha(ghost ? 0.35f : 0.55f));
+        // the code skins: a quiet clip, so the waveform reads whatever the contrast
+        g.fillRounded(q, 2, Theme::code() ? Theme::text().withMultipliedAlpha(ghost ? 0.05f : 0.1f) : Theme::fill().withMultipliedAlpha(ghost ? 0.35f : 0.55f));
         if (a) {
             juce::Path path;
             float mid = q.getCentreY(), half = q.getHeight() / 2 - 2;
@@ -432,7 +444,7 @@ public:
         for (int k = geo.first; k < geo.first + geo.shown; ++k) {
             auto h = geo.header(k).translated(o.x, o.y);
             float m = std::min(n->levels[size_t(k)], 1.0f);
-            g.fill(Rect(h.getRight() - 4, h.getBottom() - h.getHeight() * m, 2.5f, h.getHeight() * m), m > 0.95f ? Theme::meterRed : Theme::meterGreen);
+            g.fill(Rect(h.getRight() - 4, h.getBottom() - h.getHeight() * m, 2.5f, h.getHeight() * m), m > 0.95f ? Theme::meterRed() : Theme::meterGreen());
         }
         float rs = n->readouts[ArrangeLayout::recSlot];
         bool waiting = rs > 0.25f && rs < 0.75f;

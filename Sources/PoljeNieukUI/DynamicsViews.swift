@@ -71,13 +71,15 @@ struct CompView: View {
             let p = CGPoint(x: CGFloat(i) * dx, y: y(trace.value(1, i), h))
             if i == 0 { out.move(to: p) } else { out.addLine(to: p) }
         }
-        ctx.stroke(out, with: .color(Theme.text.opacity(0.85)), lineWidth: 1)
+        if Theme.code { ctx.strokeWide(out, with: .color(Theme.text), lineWidth: 1.2) }
+        else { ctx.stroke(out, with: .color(Theme.text.opacity(0.85)), lineWidth: 1) }
         // gain reduction: hangs from the top (0…24 dB)
         var gr = Path()
         gr.move(to: .zero)
         for i in 0..<n { gr.addLine(to: CGPoint(x: CGFloat(i) * dx, y: CGFloat(min(trace.value(2, i) / 24, 1)) * h)) }
         gr.addLine(to: CGPoint(x: w, y: 0)); gr.closeSubpath()
-        ctx.fill(gr, with: .color(Theme.meterYellow.opacity(0.75)))
+        // terminal / hud: a light tint, so the level lines show through it
+        ctx.fill(gr, with: .color(Theme.code ? Theme.text.opacity(0.18) : Theme.meterYellow.opacity(0.75)))
         let label = String(format: "GR %4.1f dB   in %5.1f   out %5.1f", fin(r[0]), toDB(r[1]), toDB(r[2]))
         ctx.draw(LiveText(label, size: 9, color: Theme.dim), at: CGPoint(x: 0, y: size.height - 5), anchor: .leading)
     }
@@ -119,6 +121,9 @@ struct CompView: View {
 
 // MARK: - lfo: the waveform with a moving playhead
 
+/// What an LFO's still drawing depends on.
+private struct LFOKey: Hashable { let node: ObjectIdentifier; let shape: Int; let depth: Float; let offset: Float }
+
 struct LFOView: View {
     let node: DSPNode
     let patchNode: PatchNode
@@ -134,8 +139,8 @@ struct LFOView: View {
         let depth = patchNode.params["depth"] ?? 0.5, offset = patchNode.params["offset"] ?? 0
         let w = size.width - 44, h = size.height
         func y(_ v: Float) -> CGFloat { CGFloat(0.5 - min(max(fin(v), -1), 1) * 0.5) * h }
-        ctx.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Theme.row))
-        ctx.fill(Path(CGRect(x: 0, y: h / 2, width: w, height: 0.5)), with: .color(Theme.faint))
+        let still = shape < 4      // the classic shapes don't move: their curve (and the background) is drawn once
+        func curve(_ ctx: LiveGC) {
         var p = Path()
         if shape == 4 || shape == 5 {
             // random: the last six values and the glide now under way, scrolling left as it plays;
@@ -163,16 +168,27 @@ struct LFOView: View {
                 if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
             }
         }
-        ctx.stroke(p, with: .color(Theme.text.opacity(0.75)), lineWidth: 1)
+        // terminal / hud: the wave in full ink, a little heavier than the lines round it
+        if Theme.code { ctx.strokeWide(p, with: .color(Theme.text), lineWidth: 1.4) }
+        else { ctx.stroke(p, with: .color(Theme.text.opacity(0.75)), lineWidth: 1) }
+        }
+        ctx.cached(LFOKey(node: ObjectIdentifier(node), shape: shape, depth: depth, offset: offset), size) { ctx in
+            ctx.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Theme.row))
+            ctx.fill(Path(CGRect(x: 0, y: h / 2, width: w, height: 0.5)), with: .color(Theme.faint.opacity(Theme.code ? 0.45 : 1)))
+            ctx.fill(Path(CGRect(x: w + 8, y: 0, width: 6, height: h)), with: .color(Theme.row))
+            if still { curve(ctx) }
+        }
+        if !still { curve(ctx) }
         // playhead and current value
         let ph = CGFloat(min(max(fin(r[1]), 0), 1))
         let px = shape >= 4 ? w : ph * w
         ctx.fill(Path(CGRect(x: px, y: 0, width: 0.5, height: h)), with: .color(Theme.dim))
         let cur = CGPoint(x: px, y: y(r[0]))
-        ctx.fill(Path(ellipseIn: CGRect(x: cur.x - 3, y: cur.y - 3, width: 6, height: 6)), with: .color(Theme.text))
+        if !Theme.code {       // terminal / hud: the playhead alone (a square marker looked clumsy)
+            ctx.fill(Path(ellipseIn: CGRect(x: cur.x - 3, y: cur.y - 3, width: 6, height: 6)), with: .color(Theme.text))
+        }
         // value meter on the right
         let bx = w + 8
-        ctx.fill(Path(CGRect(x: bx, y: 0, width: 6, height: h)), with: .color(Theme.row))
         let v0 = h / 2, v1 = y(r[0])
         ctx.fill(Path(CGRect(x: bx, y: min(v0, v1), width: 6, height: abs(v1 - v0))), with: .color(Theme.text.opacity(0.8)))
         ctx.draw(LiveText(String(format: "%+.1f", fin(r[0]) * 10), size: 9, color: Theme.dim),

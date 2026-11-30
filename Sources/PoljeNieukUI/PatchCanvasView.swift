@@ -292,9 +292,11 @@ struct PatchCanvasView: View {
             let oy = model.viewOffset.height.truncatingRemainder(dividingBy: step)
             // the dots are drawn once (for this zoom and window size) and only slid along while panning:
             // redrawing them every frame was most of the cost of panning an empty canvas
-            GridDots(step: step, size: g.size, colourVersion: CustomColours.version, light: Theme.light)
-                .equatable()
-                .offset(x: (ox > 0 ? ox - step : ox), y: (oy > 0 ? oy - step : oy))
+            if !Theme.textMode {        // terminal: a plain background
+                GridDots(step: step, size: g.size, colourVersion: CustomColours.version, light: Theme.light)
+                    .equatable()
+                    .offset(x: (ox > 0 ? ox - step : ox), y: (oy > 0 ? oy - step : oy))
+            }
         }
         .clipped()
         .background(CanvasBackground().id(CustomColours.version))     // colour, and the picture if one is set
@@ -392,9 +394,8 @@ struct PatchCanvasView: View {
             if model.patch.nodes.first(where: { $0.id == c.fromNode })?.hideOut == true
                 || model.patch.nodes.first(where: { $0.id == c.toNode })?.hideIn == true { continue }   // hidden
             guard let (a, b) = endpoints(c) else { continue }
-            let path = cablePath(a, b)
             for k in 0...24 {
-                guard let q = path.trimmedPath(from: 0, to: CGFloat(k) / 24).currentPoint else { continue }
+                let q = cablePoint(a, b, CGFloat(k) / 24, scale: model.viewScale)
                 let d = hypot(q.x - p.x, q.y - p.y)
                 if d < cableHitRadius && d < (best?.1 ?? .infinity) { best = (c.id, d) }
             }
@@ -867,7 +868,14 @@ private struct GridDots: View, Equatable {
             while y < sz.height {
                 var x: CGFloat = 0
                 while x < sz.width {
-                    dots.addRect(CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
+                    if Theme.outlined {   // hud: a scope's dotted graticule
+                        dots.addRect(CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                    } else if Theme.code {     // the terminal skins: + marks, like a plotter's grid
+                        dots.addRect(CGRect(x: x - 3, y: y - 0.5, width: 6, height: 1))
+                        dots.addRect(CGRect(x: x - 0.5, y: y - 3, width: 1, height: 6))
+                    } else {
+                        dots.addRect(CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
+                    }
                     x += step
                 }
                 y += step
@@ -884,6 +892,15 @@ func addCable(_ p: inout Path, _ a: CGPoint, _ b: CGPoint, scale: CGFloat) {
     p.move(to: a)
     let d = min(140 * scale, max(30 * scale, abs(b.x - a.x) * 0.45 + abs(b.y - a.y) * 0.15))
     p.addCurve(to: b, control1: CGPoint(x: a.x + d, y: a.y), control2: CGPoint(x: b.x - d, y: b.y))
+}
+
+/// A point `t` (0…1) of the way along a cable as drawn (for finding the cable under the pointer).
+func cablePoint(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat, scale: CGFloat) -> CGPoint {
+    let d = min(140 * scale, max(30 * scale, abs(b.x - a.x) * 0.45 + abs(b.y - a.y) * 0.15))
+    let c1 = CGPoint(x: a.x + d, y: a.y), c2 = CGPoint(x: b.x - d, y: b.y)
+    let u = 1 - t
+    return CGPoint(x: u*u*u*a.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*b.x,
+                   y: u*u*u*a.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*b.y)
 }
 
 /// The cable being dragged out of a port, in canvas-view coordinates.
@@ -924,7 +941,7 @@ private struct DragLabelView: View {
     var body: some View {
         if let d = model.dragLabel {
             Text(d.text)
-                .font(.system(size: 10, design: .monospaced))
+                .font(Theme.font(10))
                 .foregroundStyle(Theme.inverse)
                 .padding(.horizontal, 6).padding(.vertical, 3)
                 .background(RoundedRectangle(cornerRadius: 3).fill(Theme.text.opacity(0.9)))

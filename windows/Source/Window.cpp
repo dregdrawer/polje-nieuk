@@ -330,6 +330,22 @@ void TopBar::viewMenu(Pt at) {
         if (model.hideCables) model.selectedCable = {};
         model.changed();
     });
+    juce::PopupMenu skins;
+    const char* skinNames[] = { "classic", "terminal", "hud" };
+    for (int k = 0; k < 3; ++k) skins.addItem(skinNames[k], true, Theme::skin == k, [this, k] { model.setSkin(k); });
+    if (Theme::skin == 2) {   // hud's phosphor (only while it's on)
+        skins.addSeparator();
+        skins.addSectionHeader("hud phosphor");
+        for (auto& ph : Theme::phosphors) {
+            juce::PopupMenu::Item it { juce::String(ph.name) };
+            it.isTicked = Theme::phosphor == ph.rgb;
+            it.colour = juce::Colour(0xff000000u | ph.rgb);
+            auto rgbv = ph.rgb;
+            it.action = [this, rgbv] { model.setPhosphor(rgbv); };
+            skins.addItem(it);
+        }
+    }
+    m.addSubMenu("Skin", skins);
     m.addItem(u8("Colours\xe2\x80\xa6"), [this] { if (onColours) onColours(); });
     m.addSeparator();
     m.addItem("Tidy", [this] { model.tidy(); });
@@ -656,43 +672,104 @@ public:
     explicit ColourPanel(AppModel& m) : model(m), selector(juce::ColourSelector::showColourspace | juce::ColourSelector::showSliders) {
         selector.addChangeListener(this);
         addChildComponent(selector);
-        setSize(250, base);
+        setSize(250, base());
     }
-    juce::Colour current(CustomColours::Slot s) { return s == CustomColours::background ? Theme::bg() : s == CustomColours::windows ? Theme::box() : Theme::cable(); }
+    // the rows: the colour slots this skin offers (hud: the phosphor instead; terminal: no windows slot - the boxes take
+    // the background's colour), then the contrast, the picture and reset
+    std::vector<int> slots() const {
+        if (Theme::skin == 2) return { phosphorSlot };
+        if (Theme::textMode()) return { CustomColours::background, CustomColours::cables };
+        return { CustomColours::background, CustomColours::windows, CustomColours::cables };
+    }
+    float rowY(int k) const { return 40 + float(k) * 24; }
+    float contrastY() const { return rowY(int(slots().size())) + (Theme::skin == 2 ? 24 : 0); }
+    int base() const { return int(contrastY() + 24 + 24 + 34); }
+    juce::Colour current(int s) {
+        if (s == phosphorSlot) return juce::Colour(0xff000000u | Theme::phosphor);
+        return s == CustomColours::background ? Theme::bg() : s == CustomColours::windows ? Theme::box() : Theme::cable();
+    }
+    juce::String title(int s) { return s == phosphorSlot ? "phosphor" : CustomColours::title(CustomColours::Slot(s)); }
+    bool custom(int s) { return s == phosphorSlot ? Theme::phosphor != Theme::phosphors[0].rgb : CustomColours::colour(CustomColours::Slot(s)).has_value(); }
     void paint(juce::Graphics& g) override {
         g.fillAll(Theme::box());
+        g.setColour(Theme::border()); g.drawRect(getLocalBounds(), 1);
         GC gc(g);
-        gc.textLeft(juce::String("colours ") + u8("\xc2\xb7 ") + (model.lightScheme ? "light" : "dark") + " scheme", { 14, 16 }, 11, Theme::text(), true);
-        for (int s = 0; s < 3; ++s) {
-            float y = 40 + float(s) * 24;
-            gc.textLeft(CustomColours::title(CustomColours::Slot(s)), { 14, y }, 11, s == active ? Theme::text() : Theme::text());
-            g.setColour(current(CustomColours::Slot(s))); g.fillRoundedRectangle(170, y - 8, 30, 16, 3);
-            g.setColour(s == active ? Theme::text() : Theme::border()); g.drawRoundedRectangle(170, y - 8, 30, 16, 3, s == active ? 2.0f : 1.0f);
-            gc.text(u8("\xe2\x86\xba"), { 222, y }, 12, CustomColours::colour(CustomColours::Slot(s)) ? Theme::dim() : Theme::faint());
+        gc.textLeft(Theme::skin == 2 ? juce::String("colours ") + u8("\xc2\xb7 ") + "hud"
+                                     : juce::String("colours ") + u8("\xc2\xb7 ") + (model.lightScheme ? "light" : "dark") + " scheme", { 14, 16 }, 11, Theme::text(), true);
+        auto ss = slots();
+        for (int k = 0; k < int(ss.size()); ++k) {
+            float y = rowY(k);
+            int s = ss[size_t(k)];
+            gc.textLeft(title(s), { 14, y }, 11, Theme::text());
+            // a circle of the colour (the shape of the ports)
+            g.setColour(current(s)); g.fillEllipse(190, y - 8, 16, 16);
+            g.setColour(s == active ? Theme::text() : Theme::border()); g.drawEllipse(190, y - 8, 16, 16, s == active ? 2.0f : 1.0f);
+            gc.text(u8("\xe2\x86\xba"), { 222, y }, 12, custom(s) ? Theme::dim() : Theme::faint());
         }
+        if (Theme::skin == 2) {   // the classic tubes
+            float y = rowY(1);
+            for (int k = 0; k < 5; ++k) {
+                Rect r(14 + float(k) * 24, y - 6, 18, 12);
+                g.setColour(juce::Colour(0xff000000u | Theme::phosphors[k].rgb)); g.fillRect(r);
+                if (Theme::phosphor == Theme::phosphors[k].rgb) { g.setColour(Theme::selected()); g.drawRect(r.expanded(2), 1.5f); }
+            }
+        }
+        // contrast: a bar like the parameter rows
+        float cy = contrastY();
+        gc.textLeft("contrast", { 14, cy }, 11, Theme::text());
+        Rect bar(100, cy - 6, 104, 12);
+        g.setColour(Theme::fill().withMultipliedAlpha(Theme::code() ? 0.12f : 0.35f)); g.fillRect(bar);
+        g.setColour(Theme::code() ? Theme::fill().withMultipliedAlpha(Theme::inkAlpha(0.4f)) : Theme::fill()); g.fillRect(bar.withWidth(bar.getWidth() * float(Theme::ink)));
+        gc.text(u8("\xe2\x86\xba"), { 222, cy }, 12, std::abs(Theme::ink - 0.5) > 0.01 ? Theme::dim() : Theme::faint());
         bool pic = BackgroundPicture::image().isValid();
-        gc.textLeft("background picture", { 14, 112 }, 11, Theme::text());
-        gc.textLeft(pic ? u8("change\xe2\x80\xa6") : u8("choose\xe2\x80\xa6"), { 150, 112 }, 9, Theme::text());
-        gc.text(u8("\xe2\x86\xba"), { 222, 112 }, 12, pic ? Theme::dim() : Theme::faint());
-        gc.textLeft("Reset all to the scheme", { 14, 140 }, 9, CustomColours::anyCustom() ? Theme::text() : Theme::faint());
+        float py = cy + 24;
+        gc.textLeft("background picture", { 14, py }, 11, Theme::text());
+        Rect choose(140, py - 9, 66, 18);
+        g.setColour(Theme::row()); g.fillRect(choose); g.setColour(Theme::border()); g.drawRect(choose, 1);
+        gc.text(pic ? u8("change\xe2\x80\xa6") : u8("choose\xe2\x80\xa6"), choose.getCentre(), 9, Theme::text());
+        gc.text(u8("\xe2\x86\xba"), { 222, py }, 12, pic ? Theme::dim() : Theme::faint());
+        Rect reset(14, py + 18, 160, 18);
+        bool any = CustomColours::anyCustom() || std::abs(Theme::ink - 0.5) > 0.01 || (Theme::skin == 2 && Theme::phosphor != Theme::phosphors[0].rgb);
+        g.setColour(Theme::row()); g.fillRect(reset); g.setColour(Theme::border().withMultipliedAlpha(any ? 1.0f : 0.35f)); g.drawRect(reset, 1);
+        gc.text("Reset all to the scheme", reset.getCentre(), 9, any ? Theme::text() : Theme::faint());
     }
+    void setInkFrom(float x) { model.setInk(std::round(std::clamp((x - 100) / 104, 0.0f, 1.0f) * 50) / 50); repaint(); }
+    void mouseDown(const juce::MouseEvent& e) override {
+        float cy = contrastY();
+        draggingInk = Rect(96, cy - 9, 112, 18).contains(e.position);
+        if (draggingInk) setInkFrom(e.position.x);
+    }
+    void mouseDrag(const juce::MouseEvent& e) override { if (draggingInk) setInkFrom(e.position.x); }
     void mouseUp(const juce::MouseEvent& e) override {
-        for (int s = 0; s < 3; ++s) {
-            float y = 40 + float(s) * 24;
-            if (Rect(166, y - 10, 38, 20).contains(e.position)) {
+        if (draggingInk) { draggingInk = false; return; }
+        auto ss = slots();
+        for (int k = 0; k < int(ss.size()); ++k) {
+            float y = rowY(k);
+            int s = ss[size_t(k)];
+            if (Rect(186, y - 10, 24, 20).contains(e.position)) {
                 active = active == s ? -1 : s;
                 if (active >= 0) {
-                    selector.setCurrentColour(current(CustomColours::Slot(s)), juce::dontSendNotification);
-                    selector.setBounds(10, base, 230, 220);
+                    selector.setCurrentColour(current(s), juce::dontSendNotification);
+                    selector.setBounds(10, base(), 230, 220);
                     selector.setVisible(true);
-                    setSize(250, base + 230);
-                } else { selector.setVisible(false); setSize(250, base); }
+                    setSize(250, base() + 230);
+                } else { selector.setVisible(false); setSize(250, base()); }
                 repaint();
                 return;
             }
-            if (Rect(212, y - 10, 20, 20).contains(e.position)) { CustomColours::set(CustomColours::Slot(s), std::nullopt); model.coloursChanged(); repaint(); return; }
+            if (Rect(212, y - 10, 20, 20).contains(e.position)) {
+                if (s == phosphorSlot) model.setPhosphor(Theme::phosphors[0].rgb);
+                else { CustomColours::set(CustomColours::Slot(s), std::nullopt); model.coloursChanged(); }
+                repaint(); return;
+            }
         }
-        if (Rect(146, 102, 60, 20).contains(e.position)) {
+        if (Theme::skin == 2) {
+            float y = rowY(1);
+            for (int k = 0; k < 5; ++k) if (Rect(12 + float(k) * 24, y - 8, 22, 16).contains(e.position)) { model.setPhosphor(Theme::phosphors[k].rgb); repaint(); return; }
+        }
+        float cy = contrastY(), py = cy + 24;
+        if (Rect(212, cy - 10, 20, 20).contains(e.position)) { model.setInk(0.5); repaint(); return; }
+        if (Rect(140, py - 9, 66, 18).contains(e.position)) {
             chooser = std::make_unique<juce::FileChooser>("A picture to fill the background", juce::File(), "*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.heic");
             chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
@@ -700,20 +777,27 @@ public:
             });
             return;
         }
-        if (Rect(212, 102, 20, 20).contains(e.position)) { BackgroundPicture::remove(); model.coloursChanged(); repaint(); return; }
-        if (e.position.y > 130 && e.position.y < 150) { CustomColours::resetAll(); model.coloursChanged(); repaint(); }
+        if (Rect(212, py - 10, 20, 20).contains(e.position)) { BackgroundPicture::remove(); model.coloursChanged(); repaint(); return; }
+        if (Rect(14, py + 18, 160, 18).contains(e.position)) {
+            CustomColours::resetAll();
+            model.setInk(0.5);
+            if (Theme::skin == 2) model.setPhosphor(Theme::phosphors[0].rgb);
+            model.coloursChanged(); repaint();
+        }
     }
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override {
         if (active < 0) return;
-        CustomColours::set(CustomColours::Slot(active), selector.getCurrentColour());
-        model.coloursChanged();
+        auto c = selector.getCurrentColour();
+        if (active == phosphorSlot) model.setPhosphor((c.getARGB() & 0xFFFFFFu));
+        else { CustomColours::set(CustomColours::Slot(active), c); model.coloursChanged(); }
         repaint();
     }
+    static constexpr int phosphorSlot = 10;
     AppModel& model;
     juce::ColourSelector selector;
     int active = -1;
-    static constexpr int base = 156;
+    bool draggingInk = false;
     std::unique_ptr<juce::FileChooser> chooser;
 };
 

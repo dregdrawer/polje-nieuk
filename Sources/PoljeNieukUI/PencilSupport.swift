@@ -48,7 +48,7 @@ struct PortHoverOverlay: View {
             let sz = resolved.measure(in: CGSize(width: 300, height: 30))
             let x = isOut ? pt.x + 14 : pt.x - 14 - sz.width
             let box = CGRect(x: x - 5, y: pt.y - sz.height / 2 - 3, width: sz.width + 10, height: sz.height + 6)
-            ctx.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(Theme.text))
+            ctx.fill(Path(roundedRect: box, cornerRadius: Theme.code ? 0 : 3), with: .color(Theme.text))
             ctx.draw(resolved, at: CGPoint(x: box.midX, y: box.midY))
         }
         .allowsHitTesting(false)

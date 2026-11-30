@@ -56,8 +56,8 @@ struct LivePart {
 
 /// One character's width in the app's monospaced font (measured once per size).
 @MainActor private var advances: [CGFloat: CGFloat] = [:]
-@MainActor private func advance(_ size: CGFloat, _ bold: Bool) -> CGFloat {
-    let key = bold ? -size : size
+@MainActor func advance(_ size: CGFloat, _ bold: Bool) -> CGFloat {
+    let key = (bold ? -size : size) + (Theme.code ? 10_000 : 0)
     if let a = advances[key] { return a }
     let line = LiveColor.line(LiveText("0000000000", size: size, color: Theme.text, bold: bold))
     let a = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) / 10
@@ -244,20 +244,37 @@ struct LivePart {
                       liveRows: Set<Int>, display: NativeDisplay?) {
         let node = geo.node, spec = geo.spec, w = geo.w, h = geo.h
         let box = CGRect(x: 0, y: 0, width: w, height: h)
-        g.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(Theme.box))
-        g.stroke(Path(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 3), with: .color(selected ? Theme.selected : Theme.border), lineWidth: 1)
+        let rad = Theme.radius
+        g.fillSolid(Path(roundedRect: box, cornerRadius: rad), with: .color(Theme.box))
+        if !Theme.code {
+            g.stroke(Path(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: rad), with: .color(selected ? Theme.selected : Theme.border), lineWidth: 1)
+        } else if Theme.textMode {
+            // │ … │ : a line down each side, doubled (║) when selected
+            let f = textFrame(w, h), c = (selected ? Theme.selected : Theme.border).opacity(node.bypassed ? 0.35 : 1)   // switched off: faded
+            // a frame all round, in exact screen pixels; selected: one thick frame instead
+            let ppp = g.pixelsPerPoint
+            // selected: thick, mostly outside the line (1 pt inside it, clear of the text); the ports sit on top
+            if selected { g.pixelFrame(f.insetBy(dx: -1.5, dy: -1.5), pixels: max(5, ppp * 2.5), with: .color(c)) }
+            else { g.pixelFrame(f, pixels: 1, with: .color(Theme.border.opacity(node.bypassed ? 0.35 : 1))) }
+        } else if Theme.outlined {
+            g.stroke(Path(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: rad), with: .color(selected ? Theme.selected : Theme.border), lineWidth: 1)
+        } else if selected {
+            // the terminal skin: no frames — a selected box gets a cursor-line tint and a gutter bar
+            g.fill(Path(box), with: .color(Theme.selected.opacity(0.10)))
+            g.fill(Path(CGRect(x: 0, y: 0, width: 2, height: h)), with: .color(Theme.selected))
+        }
         // frames, from the edge in: the section colour (view ▸ Select type), then the box's own highlight
         var inset: CGFloat = 0
         for hex in [model.typeColour(node), node.highlight] {
             guard let hex, let c = Color(hex: hex) else { continue }
-            g.stroke(Path(roundedRect: box.insetBy(dx: inset + 1.25, dy: inset + 1.25), cornerRadius: 3), with: .color(c), lineWidth: 2.5)
+            g.stroke(Path(roundedRect: box.insetBy(dx: inset + 1.25, dy: inset + 1.25), cornerRadius: rad), with: .color(c), lineWidth: 2.5)
             inset += 2.5
         }
         if inset > 0 && selected {
-            g.stroke(Path(roundedRect: box.insetBy(dx: inset + 0.5, dy: inset + 0.5), cornerRadius: 2), with: .color(Theme.selected), lineWidth: 1)
+            g.stroke(Path(roundedRect: box.insetBy(dx: inset + 0.5, dy: inset + 0.5), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.selected), lineWidth: 1)
         }
         header(g, geo, model: model)
-        if !node.collapsed {
+        if !node.collapsed && !Theme.code {
             g.fill(Path(CGRect(x: 0, y: BoxLayout.header - 1, width: w, height: 1)), with: .color(Theme.border.opacity(0.6)))
         }
         // the body: dimmed when the box is switched off
@@ -276,11 +293,19 @@ struct LivePart {
         }
         ports(g, geo, model: model)
         if let r = geo.grip {
-            g.fill(Path(ellipseIn: CGRect(x: r.maxX - 7, y: r.maxY - 7, width: 3, height: 3)), with: .color(Theme.dim))
+            if Theme.textMode {
+                // a dot inside the bottom-right corner, to pull
+                let f = textFrame(w, h)
+                g.fill(Path(ellipseIn: CGRect(x: f.maxX - 7, y: f.maxY - 7, width: 4, height: 4)), with: .color(Theme.dim))
+            } else if Theme.code {
+                g.pixelRect(CGRect(x: r.maxX - 8.5, y: r.maxY - 8.5, width: 5, height: 5), with: .color(Theme.dim))
+            } else {
+                g.fill(Path(ellipseIn: CGRect(x: r.maxX - 8.5, y: r.maxY - 8.5, width: 5, height: 5)), with: .color(Theme.dim))
+            }
         }
         if dropTarget {
-            g.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(Theme.text.opacity(0.06)))
-            g.stroke(Path(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 3), with: .color(Theme.text), lineWidth: 2)
+            g.fillSolid(Path(roundedRect: box, cornerRadius: rad), with: .color(Theme.text.opacity(0.06)))
+            g.stroke(Path(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: rad), with: .color(Theme.text), lineWidth: 2)
         }
     }
 
@@ -309,6 +334,46 @@ struct LivePart {
             }
         }
         let t = geo.titleRect
+        if Theme.textMode {
+            let tag = " (" + Theme.categoryTag(geo.spec.category) + ")"
+            let lead = node.bypassed ? " // " : " "      // switched off: commented out
+            let name = lead + fitText(geo.spec.name, size: 11, width: max(t.width - textWidth(tag + lead, size: 11) - 16, 24), bold: true)
+            let nw = textWidth(name, size: 11, bold: true)
+            let tw = textWidth(tag + " ", size: 11)
+            let x0 = t.minX
+            let col = node.bypassed ? Theme.comment : Theme.text
+            g.draw(LiveText(name, size: 11, color: col, bold: true), at: CGPoint(x: x0, y: mid), anchor: .leading)
+            if t.width >= nw + tw {
+                g.draw(LiveText(tag + " ", size: 11, color: Theme.dim), at: CGPoint(x: x0 + nw, y: mid), anchor: .leading)
+            }
+            return
+        }
+        if Theme.code {
+            // `name (type)` — commented out (`// name (type)`) when the box is switched off
+            let tag = " (" + Theme.categoryTag(geo.spec.category) + ")"
+            let parts: [(String, Color, Bool)] = node.bypassed
+                ? [("// ", Theme.comment, false), (geo.spec.name, Theme.comment, false), (tag, Theme.comment, false)]
+                : [("", Theme.keyword, false), (geo.spec.name, Theme.function, true), (tag, Theme.dim, false)]
+            var x = t.minX
+            for (k, (str, c, bold)) in parts.enumerated() {
+                let room = t.maxX - x
+                guard room > 8 else { break }
+                // the name shortens (…) before the type tag goes
+                let fitted = k == 1 ? fitText(str, size: 11, width: max(room - textWidth(tag, size: 11) - 8, 24), bold: bold) : str
+                if k != 1 && textWidth(fitted, size: 11, bold: bold) > room { break }
+                let w = textWidth(fitted, size: 11, bold: bold)
+                if k == 1 && !node.bypassed {
+                    // the name in reverse video, like a label on a terminal screen
+                    g.fillRects([CGRect(x: x - 3, y: mid - 7, width: w + 6, height: 14)], with: .color(Theme.function))
+                    g.draw(LiveText(fitted, size: 11, color: Theme.box, bold: bold), at: CGPoint(x: x, y: mid), anchor: .leading)
+                    x += w + 6
+                    continue
+                }
+                g.draw(LiveText(fitted, size: 11, color: c, bold: bold), at: CGPoint(x: x, y: mid), anchor: .leading)
+                x += w
+            }
+            return
+        }
         let name = fitText(geo.spec.name, size: 11, width: t.width, bold: true)
         g.draw(LiveText(name, size: 11, color: node.bypassed ? Theme.dim : Theme.text, bold: true), at: CGPoint(x: t.minX, y: mid), anchor: .leading)
         if node.bypassed {
@@ -329,14 +394,14 @@ struct LivePart {
         }
         for (i, q) in geo.mixButtons {
             let on = (node.params[geo.spec.params[i].key] ?? 0) > 0.5, solo = i >= StereoMixLayout.soloBase
-            g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(on ? (solo ? Theme.meterYellow : Theme.text) : Theme.row))
-            if !on { g.stroke(Path(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2), with: .color(Theme.border), lineWidth: 1) }
+            g.fill(Path(roundedRect: q, cornerRadius: Theme.code ? 0 : 2), with: .color(on ? (solo ? Theme.meterYellow : Theme.text) : Theme.row))
+            if !on { g.stroke(Path(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.border), lineWidth: 1) }
             g.draw(LiveText(solo ? "S" : "M", size: 8, color: on ? (solo ? .black : Theme.box) : Theme.dim, bold: true), at: CGPoint(x: q.midX, y: q.midY))
         }
         for r in 0..<rows {
             let y = BoxLayout.header + 3 + CGFloat(r) * BoxLayout.portRow + BoxLayout.portRow / 2
-            if inLabels && r < p.ins.count { g.draw(LiveText(p.ins[r], size: 9, color: Theme.dim), at: CGPoint(x: 10, y: y), anchor: .leading) }
-            if outLabels && r < p.outs.count { g.draw(LiveText(p.outs[r], size: 9, color: Theme.dim), at: CGPoint(x: geo.w - 10, y: y), anchor: .trailing) }
+            if inLabels && r < p.ins.count { g.draw(LiveText(p.ins[r], size: 9, color: Theme.comment), at: CGPoint(x: 10, y: y), anchor: .leading) }
+            if outLabels && r < p.outs.count { g.draw(LiveText(p.outs[r], size: 9, color: Theme.comment), at: CGPoint(x: geo.w - 10, y: y), anchor: .trailing) }
         }
     }
 
@@ -355,19 +420,81 @@ struct LivePart {
         let left = BoxLayout.collapsedLeft(node, spec), right = BoxLayout.collapsedRight(node, spec)
         for r in 0..<max(left.count, right.count) {
             let y = BoxLayout.header + 3 + CGFloat(r) * BoxLayout.portRow + BoxLayout.portRow / 2
-            if r < left.count { g.draw(LiveText(BoxLayout.inletName(spec, left[r]), size: 9, color: Theme.dim), at: CGPoint(x: 10, y: y), anchor: .leading) }
-            if r < right.count { g.draw(LiveText(spec.outputs[right[r]], size: 9, color: Theme.dim), at: CGPoint(x: geo.w - 10, y: y), anchor: .trailing) }
+            if r < left.count { g.draw(LiveText(BoxLayout.inletName(spec, left[r]), size: 9, color: Theme.comment), at: CGPoint(x: 10, y: y), anchor: .leading) }
+            if r < right.count { g.draw(LiveText(spec.outputs[right[r]], size: 9, color: Theme.comment), at: CGPoint(x: geo.w - 10, y: y), anchor: .trailing) }
         }
     }
 
     static func trigger(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec) {
-        g.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(Theme.row))
-        g.stroke(Path(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2), with: .color(Theme.border), lineWidth: 1)
-        g.draw(LiveText(ps.name, size: 9, color: ps.key == "rec" ? Theme.rec : Theme.text, bold: true), at: CGPoint(x: r.midX, y: r.midY))
+        if Theme.code {     // a text button: [REC]
+            g.draw(LiveText("[" + ps.name + "]", size: 9, color: ps.key == "rec" ? Theme.rec : Theme.function), at: CGPoint(x: r.midX, y: r.midY))
+            return
+        }
+        g.fill(Path(roundedRect: r, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
+        g.stroke(Path(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.border), lineWidth: 1)
+        g.draw(LiveText(ps.name, size: 9, color: ps.key == "rec" ? Theme.rec : Theme.function, bold: true), at: CGPoint(x: r.midX, y: r.midY))
     }
 
     /// A number-box row: the bar, the name and the value (choice rows get their ▾).
+    /// The terminal skins' rows: a line of a listing — `NAME ........ VALUE`, toggles `[X]`, choices `<REELS>` —
+    /// with the value's position as a strip of cells along the bottom.
+    static func codeRow(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec, value: Float, live: Float?) {
+        var isChoice = false
+        if case .choice = ps.kind { isChoice = true }
+        if Theme.textMode, ps.kind != .toggle, !isChoice { meterRow(g, r, ps, value: value, live: live); return }
+        var text = ps.display(live ?? value), meter: CGFloat? = CGFloat(ps.normalized(value)), recOn = false
+        switch ps.kind {
+        case .toggle:
+            recOn = value > 0.5 && ps.key == "rec"; text = value > 0.5 ? "[X]" : "[ ]"; meter = nil
+        case .choice: text = "<" + text + ">"; meter = nil
+        default: break
+        }
+        let y = r.midY - 1.5
+        let vw = textWidth(text, size: 11)
+        let valueX = r.maxX - 4
+        let name = fitText(ps.name, size: 11, width: max(valueX - vw - 10 - (r.minX + 4), 8))
+        let nw = textWidth(name, size: 11)
+        g.draw(LiveText(name, size: 11, color: Theme.variable), at: CGPoint(x: r.minX + 4, y: y), anchor: .leading)
+        g.draw(LiveText(text, size: 11, color: recOn ? Theme.rec : valueColour(ps)), at: CGPoint(x: valueX, y: y), anchor: .trailing)
+        // dot leaders between the name and the value
+        let dot = advance(11, false), from = r.minX + 4 + nw + dot, to = valueX - vw - dot
+        if to > from + dot {
+            let n = Int((to - from) / dot)
+            g.draw(LiveText(String(repeating: ".", count: n), size: 11, color: Theme.faint), at: CGPoint(x: to, y: y), anchor: .trailing)
+        }
+        if let m = meter {
+            let strip = CGRect(x: r.minX + 4, y: r.maxY - 3, width: r.width - 8, height: 2)
+            Pixel.cells(g, strip, m, Theme.fill, Theme.fill.opacity(0.25))
+            if let live { g.fillRects([CGRect(x: strip.minX + strip.width * CGFloat(ps.normalized(live)) - 1, y: r.maxY - 5, width: 2, height: 4)], with: .color(Theme.selected)) }
+        }
+    }
+
+    /// terminal: a soft grey bar behind the value — `NAME      ▓▓▓▓▓▓▓▓░░░░░ 0.75X`.
+    static func meterRow(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec, value: Float, live: Float?) {
+        let y = r.midY
+        let ch = advance(11, false)
+        // columns: the name (up to 11 characters), the bar, then the number in a column of its own (6) at the right
+        let numberW = ch * 6
+        let col = r.minX + min((r.width * 0.42).rounded(), ch * 11 + 8)
+        let name = fitText(ps.name, size: 11, width: max(col - r.minX - 8, 8))
+        g.draw(LiveText(name, size: 11, color: Theme.variable), at: CGPoint(x: r.minX + 4, y: y), anchor: .leading)
+        let track = CGRect(x: col, y: r.minY + 3, width: max(r.maxX - 4 - numberW - col, 8), height: r.height - 6)
+        let shown = CGFloat(ps.normalized(live ?? value))
+        g.pixelRect(track, with: .color(Theme.fill.opacity(0.12)))
+        if shown > 0.001 {
+            g.pixelRect(CGRect(x: track.minX, y: track.minY, width: track.width * min(shown, 1), height: track.height),
+                        with: .color(Theme.fill.opacity(Theme.inkAlpha(live != nil ? 0.55 : 0.4))))
+        }
+        g.draw(LiveText(ps.display(live ?? value), size: 11, color: Theme.number), at: CGPoint(x: r.maxX - 4, y: y), anchor: .trailing)
+    }
+
+    /// terminal's side lines: half a character in from the edges, from the top of the box to the bottom.
+    static func textFrame(_ w: CGFloat, _ h: CGFloat) -> CGRect {
+        CGRect(x: 4, y: 3, width: w - 8, height: h - 6)
+    }
+
     static func paramRow(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec, value: Float) {
+        if Theme.code { codeRow(g, r, ps, value: value, live: nil); return }
         var fill = CGFloat(ps.normalized(value)), text = ps.display(value), recOn = false
         var trailing: CGFloat = 0
         switch ps.kind {
@@ -377,20 +504,38 @@ struct LivePart {
         default: break
         }
         g.fill(Path(r), with: .color(Theme.row))
-        g.fill(Path(CGRect(x: r.minX, y: r.minY, width: r.width * min(max(fill, 0), 1), height: r.height)),
-               with: .color(recOn ? Theme.rec.opacity(0.5) : Theme.fill))
+        if Theme.code {
+            Pixel.cells(g, r, fill, recOn ? Theme.rec.opacity(0.6) : Theme.fill, Theme.fill.opacity(0.3))
+        } else {
+            g.fill(Path(CGRect(x: r.minX, y: r.minY, width: r.width * min(max(fill, 0), 1), height: r.height)),
+                   with: .color(recOn ? Theme.rec.opacity(0.5) : Theme.fill))
+        }
         let valueX = r.maxX - 6 - trailing
         let vw = textWidth(text, size: 11)
         let name = fitText(ps.name, size: 11, width: max(valueX - vw - 4 - (r.minX + 6), 8))
-        g.draw(LiveText(name, size: 11, color: Theme.dim), at: CGPoint(x: r.minX + 6, y: r.midY), anchor: .leading)
-        g.draw(LiveText(text, size: 11, color: recOn ? Theme.rec : Theme.text), at: CGPoint(x: valueX, y: r.midY), anchor: .trailing)
+        g.draw(LiveText(name, size: 11, color: Theme.variable), at: CGPoint(x: r.minX + 6, y: r.midY), anchor: .leading)
+        g.draw(LiveText(text, size: 11, color: recOn ? Theme.rec : valueColour(ps)), at: CGPoint(x: valueX, y: r.midY), anchor: .trailing)
         if case .choice = ps.kind {
             g.draw(LiveText("▾", size: 11, color: Theme.dim), at: CGPoint(x: r.maxX - 9, y: r.midY))
         }
     }
 
+    /// A value's colour: numbers, strings (choices) and keywords (on / off) in the terminal skin; text otherwise.
+    static func valueColour(_ ps: ParamSpec) -> Color {
+        switch ps.kind {
+        case .toggle: return Theme.keyword
+        case .choice: return Theme.string
+        default: return Theme.number
+        }
+    }
+
     /// A row a cable modulates (or automation plays): the knob's own position, and where the signal has taken it.
     static func liveRow(_ g: LiveGC, _ size: CGSize, _ ps: ParamSpec, base: Float, live: Float, automated: Bool) {
+        if Theme.code {
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
+            codeRow(g, CGRect(origin: .zero, size: size), ps, value: automated ? live : base, live: live)
+            return
+        }
         let n = CGFloat(ps.normalized(live))
         g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
         var trailing: CGFloat = 0
@@ -404,14 +549,19 @@ struct LivePart {
             g.fill(Path(CGRect(x: 0, y: 0, width: size.width * n, height: size.height)), with: .color(Theme.fill))
             g.fill(Path(CGRect(x: 0, y: 0, width: 2, height: size.height)), with: .color(Theme.rec))
         } else {
-            g.fill(Path(CGRect(x: 0, y: 0, width: size.width * fill, height: size.height)), with: .color(recOn ? Theme.rec.opacity(0.5) : Theme.fill))
-            g.fill(Path(CGRect(x: max(0, size.width * n - 1), y: 0, width: 2, height: size.height)), with: .color(Theme.text))
+            if Theme.code {
+                Pixel.cells(g, CGRect(origin: .zero, size: size), fill, recOn ? Theme.rec.opacity(0.6) : Theme.fill, Theme.fill.opacity(0.3))
+                g.fill(Path(CGRect(x: max(0, size.width * n - 1), y: 2, width: 2, height: size.height - 4)), with: .color(Theme.selected))
+            } else {
+                g.fill(Path(CGRect(x: 0, y: 0, width: size.width * fill, height: size.height)), with: .color(recOn ? Theme.rec.opacity(0.5) : Theme.fill))
+                g.fill(Path(CGRect(x: max(0, size.width * n - 1), y: 0, width: 2, height: size.height)), with: .color(Theme.text))
+            }
         }
         let text = ps.display(live)
         let vw = textWidth(text, size: 11)
         let name = fitText(ps.name, size: 11, width: max(size.width - 6 - trailing - vw - 4 - 6, 8))
-        g.draw(LiveText(name, size: 11, color: Theme.dim), at: CGPoint(x: 6, y: size.height / 2), anchor: .leading)
-        g.draw(LiveText(text, size: 11, color: Theme.text), at: CGPoint(x: size.width - 6 - trailing, y: size.height / 2), anchor: .trailing)
+        g.draw(LiveText(name, size: 11, color: Theme.variable), at: CGPoint(x: 6, y: size.height / 2), anchor: .leading)
+        g.draw(LiveText(text, size: 11, color: valueColour(ps)), at: CGPoint(x: size.width - 6 - trailing, y: size.height / 2), anchor: .trailing)
         if case .choice = ps.kind {
             g.draw(LiveText("▾", size: 11, color: Theme.dim), at: CGPoint(x: size.width - 9, y: size.height / 2))
         }
@@ -420,10 +570,27 @@ struct LivePart {
     private static func ports(_ g: LiveGC, _ geo: BoxGeo, model: AppModel) {
         for p in geo.ports {
             let connected = model.isPortConnected(geo.node.id, port: p.port, output: p.output)
-            let r = CGRect(x: p.center.x - p.size / 2, y: p.center.y - p.size / 2, width: p.size, height: p.size)
-            g.fill(Path(ellipseIn: r), with: .color(p.output || connected ? Theme.text : Theme.box))
-            g.stroke(Path(ellipseIn: r.insetBy(dx: 0.5, dy: 0.5)),
-                     with: .color(p.port >= kParamPortBase && !connected ? Theme.faint : Theme.text), lineWidth: 1)
+            var cx = p.center.x
+            if Theme.textMode {
+                // terminal: every port a circle centred on its side line, drawn over it (filled, so no line shows through)
+                let f = textFrame(geo.w, geo.h)
+                cx = p.center.x < geo.w / 2 ? f.minX : f.maxX
+            }
+            let r = CGRect(x: cx - p.size / 2, y: p.center.y - p.size / 2, width: p.size, height: p.size)
+            // arrange: each track's pair is labelled L / R beside its ports
+            if geo.node.kind == "arrange" {
+                let names = p.output ? geo.spec.outputs : geo.spec.inputs
+                let trackPort = p.output ? (p.port >= 3 && p.port < names.count) : p.port < names.count
+                if trackPort, let side = names[p.port].split(separator: " ").last {
+                    let left = p.center.x < geo.w / 2
+                    let tx = Theme.textMode ? (left ? textFrame(geo.w, geo.h).minX + 4 : textFrame(geo.w, geo.h).maxX - 4) : (left ? 8 : geo.w - 8)
+                    g.draw(LiveText(String(side), size: 8, color: Theme.comment), at: CGPoint(x: tx, y: p.center.y), anchor: left ? .leading : .trailing)
+                }
+            }
+            let fillC = p.output || connected ? Theme.text : Theme.box
+            let lineC = p.port >= kParamPortBase && !connected ? Theme.faint : Theme.text
+            g.fill(Path(ellipseIn: r), with: .color(fillC))
+            g.stroke(Path(ellipseIn: r.insetBy(dx: 0.5, dy: 0.5)), with: .color(lineC), lineWidth: 1)
         }
     }
 
@@ -446,7 +613,7 @@ struct LivePart {
     /// A group's backdrop.
     static func paintGroup(_ g: LiveGC, _ group: PatchGroup, size: CGSize, selected: Bool, renaming: Bool) {
         let r = CGRect(origin: .zero, size: size)
-        g.fill(Path(roundedRect: r, cornerRadius: 6), with: .color(Theme.text.opacity(Theme.boxIsLight ? 0.07 : 0.09)))
+        g.fillSolid(Path(roundedRect: r, cornerRadius: 6), with: .color(Theme.text.opacity(Theme.boxIsLight ? 0.07 : 0.09)))
         g.stroke(Path(roundedRect: r.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6),
                  with: .color(selected ? Theme.text.opacity(0.6) : Theme.text.opacity(0.18)), lineWidth: 1)
         if !renaming {

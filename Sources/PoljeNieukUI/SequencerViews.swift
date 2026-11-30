@@ -76,7 +76,7 @@ struct KeysView: View {
         // a key lights up as a whole while it's pressed, latched or sounding
         func lit(_ k: Int) -> Bool { node.touchNote == k || node.latched[k] > 0.5 || k == sounding }
         // the gaps between keys are the outline: one colour, exactly 1 pt everywhere
-        let gap = Theme.boxIsLight ? Theme.border : Theme.box
+        let gap = Theme.keyGap
         let total = CGRect(x: 0, y: 0, width: Self.edge(15, size.width) - 1, height: size.height.rounded())
         ctx.fill(Path(total), with: .color(gap))
         for w in 0..<15 {
@@ -261,6 +261,13 @@ struct TuringView: View {
 // MARK: - roll and drums grids
 
 struct GridEditor: View {
+    /// terminal / hud: a note filling its cell, square, but for one screen pixel at its left and top — where the
+    /// grid line shows, so notes side by side stay apart
+    static func cell(_ ctx: LiveGC, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) -> CGRect {
+        let px = 1 / ctx.pixelsPerPoint
+        return CGRect(x: x + px, y: y + px, width: max(w - px, px), height: max(h - px, px))
+    }
+
     enum Kind { case roll(RollNode), drums(DrumsNode) }
     let kind: Kind
     let model: AppModel   // not observed: the box re-renders when its BoxKey changes (see NodesHost)
@@ -335,18 +342,26 @@ struct GridEditor: View {
 
     func draw(_ ctx: LiveGC, _ size: CGSize) {
         let cw = size.width / CGFloat(max(len, 1)), rh = size.height / CGFloat(rows)
-        ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
-        // piano roll: highlight C rows; drums: alternate lanes
-        for r in 0..<rows {
-            let y = rowY(r, rh, size.height)
-            let shade: Bool
-            if case .roll = kind { shade = [1, 3, 6, 8, 10].contains((r + base) % 12) } else { shade = r % 2 == 1 }
-            if shade { ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rh)), with: .color(Theme.shade)) }
-            if case .roll = kind, (r + base) % 12 == 0 {
-                ctx.fill(Path(CGRect(x: 0, y: y + rh - 0.5, width: size.width, height: 0.5)), with: .color(Theme.dim.opacity(0.6)))
+        var isRoll = false
+        if case .roll = kind { isRoll = true }
+        let div = patchNode.params["div"]
+        // the lanes and the step grid don't move: drawn once (LiveGC.cached)
+        let owner: ObjectIdentifier
+        switch kind { case .roll(let n): owner = ObjectIdentifier(n); case .drums(let n): owner = ObjectIdentifier(n) }
+        ctx.cached(StillKey(node: owner, part: 1, values: [Float(len), Float(rows), Float(base), div ?? -1]), size) { ctx in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.row))
+            // piano roll: highlight C rows; drums: alternate lanes
+            for r in 0..<rows {
+                let y = rowY(r, rh, size.height)
+                let shade = isRoll ? [1, 3, 6, 8, 10].contains((r + base) % 12) : r % 2 == 1
+                if shade { ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rh)), with: .color(Theme.shade)) }
+                if isRoll, (r + base) % 12 == 0 {   // octave lines: they fade out with the zoom like the step grid
+                    let a = Double(min(max((rh * 12 * ctx.pixelsPerPoint - 40) / 50, 0), 1))
+                    if a > 0 { ctx.fill(Path(CGRect(x: 0, y: y + rh - 0.5, width: size.width, height: 0.5)), with: .color(Theme.dim.opacity(0.6 * a))) }
+                }
             }
+            if !Theme.code { drawStepGrid(ctx, size, steps: len, division: div) }
         }
-        drawStepGrid(ctx, size, steps: len, division: patchNode.params["div"])
         let ps = model.isRunning ? playStep : -1
         if ps >= 0 && ps < len {
             ctx.fill(Path(CGRect(x: CGFloat(ps) * cw, y: 0, width: cw, height: size.height)), with: .color(Theme.text.opacity(0.12)))
@@ -356,19 +371,29 @@ struct GridEditor: View {
             for r in 0..<rows {
                 for s in 0..<len where n.starts(s, r + base) {
                     let l = min(n.noteLength(s, r + base), len - s)
-                    let rect = CGRect(x: CGFloat(s) * cw + 1, y: rowY(r, rh, size.height) + 1, width: CGFloat(l) * cw - 2, height: rh - 2)
+                    let rect = Theme.code ? Self.cell(ctx, x: CGFloat(s) * cw, y: rowY(r, rh, size.height), w: CGFloat(l) * cw, h: rh)
+                        : CGRect(x: CGFloat(s) * cw + 1, y: rowY(r, rh, size.height) + 1, width: CGFloat(l) * cw - 2, height: rh - 2)
                     // the shade shows the velocity: quiet notes pale, loud ones solid
                     let playing = ps >= s && ps < s + l
                     let v = Double(n.vel[(r + base) * RollNode.steps + s])
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Theme.text.opacity(playing ? 1 : 0.25 + 0.7 * v)))
+                    if Theme.code { ctx.noteCell(rect, with: .color(Theme.note.opacity(playing ? 1 : 0.35 + 0.65 * v))) }
+                    else { ctx.fill(Path(roundedRect: rect, cornerRadius: Theme.code ? 0 : 1.5), with: .color(Theme.note.opacity(playing ? 1 : 0.25 + 0.7 * v))) }
                 }
             }
         } else {
             for s in 0..<len {
                 for r in 0..<rows where isOn(s, r) {
-                    let rect = CGRect(x: CGFloat(s) * cw + 1, y: rowY(r, rh, size.height) + 1, width: cw - 2, height: rh - 2)
-                    ctx.fill(Path(rect), with: .color(s == ps ? Theme.text : Theme.text.opacity(0.75)))
+                    let rect = Theme.code ? Self.cell(ctx, x: CGFloat(s) * cw, y: rowY(r, rh, size.height), w: cw, h: rh)
+                        : CGRect(x: CGFloat(s) * cw + 1, y: rowY(r, rh, size.height) + 1, width: cw - 2, height: rh - 2)
+                    if Theme.code { ctx.noteCell(rect, with: .color(s == ps ? Theme.text : Theme.note)) }
+                    else { ctx.pixelRect(rect, with: .color(s == ps ? Theme.text : Theme.note.opacity(0.75))) }
                 }
+            }
+        }
+        // terminal / hud: the grid lines and the frame over the notes (drawn once too)
+        if Theme.code {
+            ctx.cached(StillKey(node: owner, part: 4, values: [Float(len), div ?? -1]), size) { ctx in
+                drawStepGrid(ctx, size, steps: len, division: div)
             }
         }
     }

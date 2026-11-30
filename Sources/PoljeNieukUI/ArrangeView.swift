@@ -76,18 +76,19 @@ struct ArrangeDropPreview {
         Ticker.shared.refreshSoon(id)               // redraw now, not at the next (slow) tick
     }
 
-    /// Grid lines: the finest power-of-two step (1/256 notes … 16 bars) that stays at least 14 points apart.
+    /// Grid lines: the finest power-of-two step (1/256 notes … 256 bars) that stays at least 30 points apart
+    /// (pass the points per beat as they are on screen, the canvas zoom included, so zooming out thins it).
     /// Half of it fades in as it opens up (gridFade), so the grid keeps getting finer as you zoom.
     static func gridStep(_ ppb: CGFloat) -> Double {
         var step = 1.0 / 64
-        while CGFloat(step) * ppb < 14 && step < 64 { step *= 2 }
+        while CGFloat(step) * ppb < 30 && step < 1024 { step *= 2 }
         return step
     }
-    /// How visible the lines halfway between grid lines are: 0 at 7 points apart, 1 at 14.
+    /// How visible the lines halfway between grid lines are: 0 at 15 points apart, 1 at 30.
     static func gridFade(_ ppb: CGFloat) -> CGFloat {
         let step = gridStep(ppb)
         guard step > 1.0 / 64 else { return 0 }
-        return min(max((CGFloat(step / 2) * ppb - 7) / 7, 0), 1)
+        return min(max((CGFloat(step / 2) * ppb - 15) / 15, 0), 1)
     }
     /// The snap (beats) for a box: its snap row, "auto" = the grid.
     static func snap(_ node: PatchNode, _ ppb: CGFloat) -> Double {
@@ -238,7 +239,7 @@ final class ArrangeDisplay: NativeDisplay {
             let on = (name == "rec" && recOn) || (name == "loop" && loopOn) || (name == "cut" && v.cut) || (name == "play" && playing)
                 || (name == "sel" && v.selecting)
             let enabled = !((name == "dup" || name == "del") && v.selected.isEmpty)
-            g.fill(Path(roundedRect: b, cornerRadius: 2), with: .color(on ? Theme.text : Theme.row))
+            g.fill(Path(roundedRect: b, cornerRadius: Theme.code ? 0 : 2), with: .color(on ? Theme.text : Theme.row))
             let col: Color = on ? Theme.inverse : (name == "rec" ? Theme.rec : (enabled ? Theme.text : Theme.faint))
             switch name {
             case "play":
@@ -259,13 +260,24 @@ final class ArrangeDisplay: NativeDisplay {
         let (la, lb) = loopDrag ?? n.loopRange
         let lx0 = max(geo.x(la, v), geo.area.minX), lx1 = min(geo.x(lb, v), geo.area.maxX)
         if lx1 > lx0 && !chrome {
-            g.fill(Path(CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height)), with: .color(loopOn ? Theme.fill : Theme.faint.opacity(0.5)))
+            g.fill(Path(CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height)), with: .color(Theme.code ? Theme.text.opacity(loopOn ? 0.18 : 0.07) : (loopOn ? Theme.fill : Theme.faint.opacity(0.5))))   // terminal / hud: a tint, so the bar numbers on it always show
+            if Theme.code {   // and a hairline frame round it
+                let lr = CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height), px = 1 / g.pixelsPerPoint
+                let c = Theme.text.opacity(loopOn ? 0.7 : 0.35)
+                g.pixelRect(CGRect(x: lr.minX, y: lr.minY, width: lr.width, height: px), with: .color(c))
+                g.pixelRect(CGRect(x: lr.minX, y: lr.maxY - px, width: lr.width, height: px), with: .color(c))
+                g.pixelRect(CGRect(x: lr.minX, y: lr.minY, width: px, height: lr.height), with: .color(c))
+                g.pixelRect(CGRect(x: lr.maxX - px, y: lr.minY, width: px, height: lr.height), with: .color(c))
+            }
         }
-        let step = ArrangeViews.gridStep(v.ppb)
-        let barPx = 4 * v.ppb
-        let labelEvery = barPx >= 40 ? 1 : (barPx >= 20 ? 2 : (barPx >= 10 ? 4 : (barPx >= 5 ? 8 : 16)))
+        // spaced by how far apart lines are on screen: zooming out (the timeline or the canvas) thins the grid
+        let screenPPB = v.ppb * max(model.viewScale, 0.01)
+        let step = ArrangeViews.gridStep(screenPPB)
+        let barPx = 4 * screenPPB
+        var labelEvery = 1
+        while CGFloat(labelEvery) * barPx < 40 && labelEvery < 256 { labelEvery *= 2 }
         let b0 = geo.beat(geo.area.minX, v), b1 = geo.beat(geo.area.maxX, v)
-        let fade = ArrangeViews.gridFade(v.ppb)
+        let fade = ArrangeViews.gridFade(screenPPB)
         let walk = fade > 0 ? step / 2 : step
         var minor: [CGRect] = [], beats: [CGRect] = [], bars: [CGRect] = [], fine: [CGRect] = []
         var k = Int(floor(max(b0, 0) / walk))
@@ -282,7 +294,7 @@ final class ArrangeDisplay: NativeDisplay {
             if isBar {
                 let bar = Int(b / 4)
                 if bar % labelEvery == 0 { g.draw(LiveText("\(bar + 1)", size: 8, color: Theme.text), at: CGPoint(x: x + 3, y: ru.midY), anchor: .leading) }
-            } else if isBeat && v.ppb >= 36 {
+            } else if isBeat && screenPPB >= 36 {
                 g.draw(LiveText("\(Int(b / 4) + 1).\(Int(b.truncatingRemainder(dividingBy: 4)) + 1)", size: 7, color: Theme.dim), at: CGPoint(x: x + 2, y: ru.midY), anchor: .leading)
             }
         }
@@ -298,9 +310,9 @@ final class ArrangeDisplay: NativeDisplay {
                 }
                 continue
             }
-            g.fill(Path(roundedRect: h, cornerRadius: 2), with: .color(Theme.row))
+            g.fill(Path(roundedRect: h, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
             if v.track == k && v.selected.isEmpty {
-                g.stroke(Path(roundedRect: h.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2), with: .color(Theme.selected), lineWidth: 1.5)
+                g.stroke(Path(roundedRect: h.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.selected), lineWidth: 1.5)
             }
             let f = k * ArrangeLayout.trackFields
             let small = geo.laneH < 18
@@ -308,27 +320,29 @@ final class ArrangeDisplay: NativeDisplay {
             for (b, label) in ["M", "S", "●"].enumerated() {
                 let q = at(geo.button(k, b))
                 let on = tracks[f + 2 + b] > 0.5
-                g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(on ? (b == 2 ? Theme.rec : Theme.text) : Theme.box))
+                g.fill(Path(roundedRect: q, cornerRadius: Theme.code ? 0 : 2), with: .color(on ? (b == 2 ? Theme.rec : Theme.text) : Theme.box))
                 g.draw(LiveText(label, size: small ? 6 : 8, color: on ? Theme.inverse : (b == 2 ? Theme.rec : Theme.dim), bold: true), at: CGPoint(x: q.midX, y: q.midY))
             }
             let vq = at(geo.volume(k))
-            g.fill(Path(roundedRect: vq, cornerRadius: 1), with: .color(Theme.box))
-            g.fill(Path(roundedRect: CGRect(x: vq.minX, y: vq.minY, width: vq.width * CGFloat(min(max(tracks[f] / 2, 0), 1)), height: vq.height), cornerRadius: 1), with: .color(Theme.fill))
+            g.fill(Path(roundedRect: vq, cornerRadius: Theme.code ? 0 : 1), with: .color(Theme.box))
+            g.fill(Path(roundedRect: CGRect(x: vq.minX, y: vq.minY, width: vq.width * CGFloat(min(max(tracks[f] / 2, 0), 1)), height: vq.height), cornerRadius: Theme.code ? 0 : 1), with: .color(Theme.fill))
             g.fill(Path(CGRect(x: vq.minX + vq.width / 2, y: vq.minY - 1, width: 0.75, height: vq.height + 2)), with: .color(Theme.dim))
         }
         if chrome {
         // scrollbars
-        let hb = at(geo.hbar)
-        g.fill(Path(roundedRect: hb, cornerRadius: 3), with: .color(Theme.row))
+        // terminal / hud: square and slimmer (the same places to grab)
+        let sr: CGFloat = Theme.code ? 0 : 3, slim: CGFloat = Theme.code ? 2 : 0
+        let hb = at(geo.hbar).insetBy(dx: 0, dy: slim)
+        g.fill(Path(roundedRect: hb, cornerRadius: sr), with: .color(Theme.row))
         let total = contentBeats(n, geo, v)
         let tx = hb.minX + hb.width * CGFloat(v.scroll / total)
         let tw = max(hb.width * CGFloat(Double(geo.area.width / v.ppb) / total), 12)
-        g.fill(Path(roundedRect: CGRect(x: min(tx, hb.maxX - tw), y: hb.minY + 1, width: tw, height: hb.height - 2), cornerRadius: 3), with: .color(Theme.fill))
-        let vb = at(geo.vbar)
-        g.fill(Path(roundedRect: vb, cornerRadius: 3), with: .color(Theme.row))
+        g.fill(Path(roundedRect: CGRect(x: min(tx, hb.maxX - tw), y: hb.minY + 1, width: tw, height: hb.height - 2), cornerRadius: sr), with: .color(Theme.fill))
+        let vb = at(geo.vbar).insetBy(dx: slim, dy: 0)
+        g.fill(Path(roundedRect: vb, cornerRadius: sr), with: .color(Theme.row))
         let th = vb.height * CGFloat(geo.shown) / CGFloat(geo.tracks)
         let ty = vb.minY + vb.height * CGFloat(geo.first) / CGFloat(geo.tracks)
-        g.fill(Path(roundedRect: CGRect(x: vb.minX + 1, y: ty, width: vb.width - 2, height: th), cornerRadius: 3),
+        g.fill(Path(roundedRect: CGRect(x: vb.minX + 1, y: ty, width: vb.width - 2, height: th), cornerRadius: sr),
                with: .color(geo.shown < geo.tracks ? Theme.fill : Theme.faint.opacity(0.4)))
         // clip gain (the selected clips; several move together) — or, with a track selected, its level and pan
         let sel = v.selected.filter { $0 < (work ?? n.clips).count }
@@ -336,18 +350,18 @@ final class ArrangeDisplay: NativeDisplay {
         let trackMode = sel.isEmpty && v.track.map { $0 < geo.tracks } == true
         g.draw(LiveText(trackMode ? "track \((v.track ?? 0) + 1) level" : "clip gain", size: 9, color: sel.isEmpty && !trackMode ? Theme.faint : Theme.dim),
                at: CGPoint(x: gl.minX + 2, y: gl.midY), anchor: .leading)
-        g.fill(Path(roundedRect: gq, cornerRadius: 2), with: .color(Theme.row))
+        g.fill(Path(roundedRect: gq, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
         if trackMode, let k = v.track {
             let vol = tracks[k * ArrangeLayout.trackFields], pan = tracks[k * ArrangeLayout.trackFields + 1]
             let db = 20 * log10(max(vol, 1e-6))
             let f = vol <= 0.0001 ? 0 : CGFloat((min(max(db, ArrangeGeo.trackMin), ArrangeGeo.trackMax) - ArrangeGeo.trackMin) / (ArrangeGeo.trackMax - ArrangeGeo.trackMin))
-            g.fill(Path(roundedRect: CGRect(x: gq.minX, y: gq.minY, width: gq.width * f, height: gq.height), cornerRadius: 2), with: .color(Theme.fill))
+            g.fill(Path(roundedRect: CGRect(x: gq.minX, y: gq.minY, width: gq.width * f, height: gq.height), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.fill))
             let zero = gq.minX + gq.width * CGFloat(-ArrangeGeo.trackMin / (ArrangeGeo.trackMax - ArrangeGeo.trackMin))
             g.fill(Path(CGRect(x: zero, y: gq.minY - 1, width: 0.75, height: gq.height + 2)), with: .color(Theme.dim))
             g.draw(LiveText(vol <= 0.0001 ? "off" : String(format: "%+.1f dB", db), size: 9, color: Theme.text), at: CGPoint(x: gq.maxX + 6, y: gq.midY), anchor: .leading)
             let pq = at(geo.pitchBar), pl = at(geo.pitchLabel)
             g.draw(LiveText("pan", size: 9, color: Theme.dim), at: CGPoint(x: pl.minX, y: pl.midY), anchor: .leading)
-            g.fill(Path(roundedRect: pq, cornerRadius: 2), with: .color(Theme.row))
+            g.fill(Path(roundedRect: pq, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
             let x = pq.midX + pq.width / 2 * CGFloat(pan)
             g.fill(Path(CGRect(x: min(x, pq.midX), y: pq.minY, width: max(abs(x - pq.midX), 1.5), height: pq.height)), with: .color(Theme.fill))
             g.fill(Path(CGRect(x: pq.midX, y: pq.minY - 1, width: 0.75, height: pq.height + 2)), with: .color(Theme.dim))
@@ -356,7 +370,7 @@ final class ArrangeDisplay: NativeDisplay {
         } else if let first = sel.min() {
             let db = 20 * log10(max((work ?? n.clips)[first].gain, 1e-6))
             let f = CGFloat((min(max(db, ArrangeGeo.gainMin), ArrangeGeo.gainMax) - ArrangeGeo.gainMin) / (ArrangeGeo.gainMax - ArrangeGeo.gainMin))
-            g.fill(Path(roundedRect: CGRect(x: gq.minX, y: gq.minY, width: gq.width * f, height: gq.height), cornerRadius: 2), with: .color(Theme.fill))
+            g.fill(Path(roundedRect: CGRect(x: gq.minX, y: gq.minY, width: gq.width * f, height: gq.height), cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.fill))
             let zero = gq.minX + gq.width * CGFloat(-ArrangeGeo.gainMin / (ArrangeGeo.gainMax - ArrangeGeo.gainMin))
             g.fill(Path(CGRect(x: zero, y: gq.minY - 1, width: 0.75, height: gq.height + 2)), with: .color(Theme.dim))
             g.draw(LiveText(String(format: "%+.1f dB", db) + (sel.count > 1 ? "  ×\(sel.count)" : ""), size: 9, color: Theme.text),
@@ -371,7 +385,7 @@ final class ArrangeDisplay: NativeDisplay {
         if !trackMode {
         let pq = at(geo.pitchBar), pl = at(geo.pitchLabel)
         g.draw(LiveText("transpose", size: 9, color: sel.isEmpty ? Theme.faint : Theme.dim), at: CGPoint(x: pl.minX, y: pl.midY), anchor: .leading)
-        g.fill(Path(roundedRect: pq, cornerRadius: 2), with: .color(Theme.row))
+        g.fill(Path(roundedRect: pq, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.row))
         let mid0 = pq.midX
         g.fill(Path(CGRect(x: mid0, y: pq.minY - 1, width: 0.75, height: pq.height + 2)), with: .color(Theme.dim))
         if let first = sel.min() {
@@ -421,8 +435,12 @@ final class ArrangeDisplay: NativeDisplay {
             for b in [la, lb] {
                 let x = geo.x(b, v) + o.x
                 guard x >= area.minX - 1 && x <= area.maxX + 1 else { continue }
-                g.fill(Path(CGRect(x: x - 0.75, y: area.minY, width: 1.5, height: area.height)),
-                       with: .color(loopOn ? Theme.selected.opacity(0.8) : Theme.dim.opacity(0.5)))
+                if Theme.code {       // terminal / hud: a lighter line, like the grid's
+                    g.fill(Path(CGRect(x: x - 0.5, y: area.minY, width: 1, height: area.height)), with: .color(Theme.text.opacity(loopOn ? 0.45 : 0.2)))
+                } else {
+                    g.fill(Path(CGRect(x: x - 0.75, y: area.minY, width: 1.5, height: area.height)),
+                           with: .color(loopOn ? Theme.selected.opacity(0.8) : Theme.dim.opacity(0.5)))
+                }
             }
             if let rg = v.range {
                 let x0 = max(geo.x(rg.a, v), geo.area.minX) + o.x, x1 = min(geo.x(rg.b, v), geo.area.maxX) + o.x
@@ -510,7 +528,8 @@ final class ArrangeDisplay: NativeDisplay {
     private func drawClip(_ g: LiveGC, _ q: CGRect, _ c: ArrangeClip, _ a: ClipAudio?, spbSec: Double, v: ArrangeViewState,
                           area: CGRect, selected: Bool, label: String, missing: Bool, ghost: Bool = false,
                           boxes: Bool = true, wave: Bool = true) {
-        if boxes { g.fill(Path(roundedRect: q, cornerRadius: 2), with: .color(Theme.fill.opacity(ghost ? 0.35 : 0.55))) }
+        // terminal / hud: a quiet clip, so the waveform reads whatever the contrast
+        if boxes { g.fill(Path(roundedRect: q, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.code ? Theme.text.opacity(ghost ? 0.05 : 0.1) : Theme.fill.opacity(ghost ? 0.35 : 0.55))) }
         if let a, wave {
             var path = Path()
             let mid = q.midY, half = q.height / 2 - 2
@@ -554,7 +573,7 @@ final class ArrangeDisplay: NativeDisplay {
                     for p in tops.dropFirst() { path.addLine(to: p) }
                     for p in bottoms.reversed() { path.addLine(to: p) }
                     path.closeSubpath()
-                    g.fill(path, with: .color(Theme.text.opacity(ghost ? 0.45 : 0.75)))
+                    g.fill(path, with: .color(Theme.text.opacity((ghost ? 0.45 : 0.75) * g.calm)))      // fainter zoomed out
                 }
             }
         }
@@ -575,7 +594,7 @@ final class ArrangeDisplay: NativeDisplay {
             g.draw(LiveText(fitText(text, size: 8, width: q.width - 10), size: 8, color: missing ? Theme.rec : Theme.text),
                    at: CGPoint(x: max(q.minX, area.minX) + 5, y: q.minY + 6), anchor: .leading)
         }
-        g.stroke(Path(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 2),
+        g.stroke(Path(roundedRect: q.insetBy(dx: 0.5, dy: 0.5), cornerRadius: Theme.code ? 0 : 2),
                  with: .color(selected ? Theme.selected : Theme.border), style: StrokeStyle(lineWidth: selected ? 1.5 : 1, dash: ghost ? [3, 2] : []))
     }
 
