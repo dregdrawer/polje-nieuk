@@ -76,9 +76,14 @@ struct ScopeView: View {
         func reading(_ c: Int) -> String {
             let mean = r[c * 4], lo = r[c * 4 + 1], hi = r[c * 4 + 2], f = r[c * 4 + 3]
             let steady = hi - lo < 0.004              // under 40 mV of movement: a held voltage (pitch, offset)
-            var s = (c == 0 ? "A " : "B ") + Self.volts(mean)
+            // fixed-width fields (the font is monospaced), so the numbers stay put as they change
+            func pad(_ t: String, _ n: Int) -> String { t.count >= n ? t : t + String(repeating: " ", count: n - t.count) }
+            var s = (c == 0 ? "A " : "B ") + String(format: "%+7.2f V", mean * 10)
             if steady { s += "  " + Self.note(mean) }
-            else { s += "  " + String(format: "%.1f…%.1f V", lo * 10, hi * 10) + (f > 0 ? "  " + Self.hz(f) : "") }
+            else {
+                s += "  " + pad(String(format: "%+.1f…%+.1f V", lo * 10, hi * 10), 14)
+                if f > 0 { s += "  " + (f >= 1000 ? String(format: "%7.2f kHz", f / 1000) : String(format: "%7.2f Hz", f)) }
+            }
             return s
         }
         // one line per channel, so neither runs off the edge

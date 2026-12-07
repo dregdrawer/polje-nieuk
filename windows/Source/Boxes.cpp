@@ -158,7 +158,7 @@ static void header(GC& g, const BoxGeo& geo, AppModel& m) {
     auto t = geo.titleRect;
     if (Theme::textMode()) {
         auto tag = juce::String(" (") + Theme::categoryTag(geo.spec->category) + ")";
-        juce::String lead = node.bypassed ? " // " : " ";        // switched off: commented out
+        juce::String lead = " ";        // switched off: faded, no mark
         auto name = lead + fitText(juce::String::fromUTF8(geo.spec->name.c_str()), 11, std::max(t.getWidth() - textWidth(tag + lead, 11) - 16, 24.0f), true);
         float nw = textWidth(name, 11, true), tw = textWidth(tag + " ", 11);
         g.textLeft(name, { t.getX(), mid }, 11, node.bypassed ? Theme::comment() : Theme::text(), true);
@@ -171,7 +171,7 @@ static void header(GC& g, const BoxGeo& geo, AppModel& m) {
         auto tag = juce::String(" (") + Theme::categoryTag(geo.spec->category) + ")";
         struct Part { juce::String s; juce::Colour c; bool bold; };
         std::vector<Part> parts = node.bypassed
-            ? std::vector<Part> { { "// ", Theme::comment(), false }, { nm, Theme::comment(), false }, { tag, Theme::comment(), false } }
+            ? std::vector<Part> { { nm, Theme::comment(), false }, { tag, Theme::comment(), false } }
             : std::vector<Part> { { "", Theme::keyword(), false }, { nm, Theme::function(), true }, { tag, Theme::dim(), false } };
         float x = t.getX();
         for (size_t k = 0; k < parts.size(); ++k) {
@@ -353,7 +353,8 @@ static void portsDraw(GC& g, const BoxGeo& geo, AppModel& m) {
             if (trackPort) {
                 auto side = juce::String::fromUTF8(names[size_t(p.port)].c_str()).fromLastOccurrenceOf(" ", false, false);
                 auto f = textFrame(geo.w, geo.h);
-                float tx = Theme::textMode() ? (left ? f.getX() + 4 : f.getRight() - 4) : (left ? 8.0f : geo.w - 8);
+                float gap = p.size / 2 + 3;     // clear of the circle centred on the frame line
+                float tx = Theme::textMode() ? (left ? f.getX() + gap : f.getRight() - gap) : (left ? 8.0f : geo.w - 8);
                 if (left) g.textLeft(side, { tx, p.center.y }, 8, Theme::comment()); else g.textRight(side, { tx, p.center.y }, 8, Theme::comment());
             }
         }

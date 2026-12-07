@@ -59,11 +59,8 @@ struct LiveGC {
     /// is drawn this much fainter when zoomed out, so a far-off box reads calm.
     /// (eased off by the contrast past its middle: at full contrast nothing fades or greys)
     var calm: CGFloat { Self.calm(pixelsPerPoint) }
-    static func calm(_ ppp: CGFloat, floor: CGFloat = 0.3, from: CGFloat = 0.5, span: CGFloat = 1.0) -> CGFloat {
-        let c = min(max((ppp - from) / span, floor), 1)
-        let keep = CGFloat(min(max((Theme.ink - 0.5) * 2, 0), 1))
-        return c + (1 - c) * keep
-    }
+    /// Now always 1: zoomed out, everything keeps its full contrast (the fading was taken out).
+    static func calm(_ ppp: CGFloat, floor: CGFloat = 0.3, from: CGFloat = 0.5, span: CGFloat = 1.0) -> CGFloat { 1 }
 
     /// The parts of a display that don't move (a background, grid lines, an LFO's curve): drawn once into an
     /// offscreen bitmap at the screen's resolution and stamped from then on, until `key` (whatever they're
@@ -164,9 +161,10 @@ struct LiveGC {
     }
 
     /// A bitmap into `r` (the context runs y-down, so it's flipped back first). Natively only.
-    func drawImage(_ img: CGImage, in r: CGRect) {
+    func drawImage(_ img: CGImage, in r: CGRect, alpha: CGFloat = 1) {
         guard let cg else { return }
         cg.saveGState()
+        if alpha < 0.999 { cg.setAlpha(alpha) }
         cg.translateBy(x: r.minX, y: r.maxY)
         cg.scaleBy(x: 1, y: -1)
         cg.interpolationQuality = .low
@@ -247,7 +245,7 @@ struct LiveGC {
         }
         guard let cg, !t.string.isEmpty else { return }
         // too small to read (zoomed out): a faint line where the words are, instead of a speckle of letters
-        if t.size * pixelsPerPoint < 5 {
+        if Theme.code && t.size * pixelsPerPoint < 5 {        // (code skins only: classic keeps its letters)
             let w = MainActor.assumeIsolated { textWidth(t.string, size: t.size) }, h = max(t.size * 0.3, 1 / pixelsPerPoint)
             let x = p.x - anchor.x * w, y = p.y - anchor.y * t.size + t.size * 0.35
             cg.saveGState()

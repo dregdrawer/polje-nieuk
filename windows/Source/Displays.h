@@ -79,6 +79,7 @@ std::unique_ptr<NativeDisplay> makePluginDisplay(AppModel& m, const PatchNode& n
 std::unique_ptr<NativeDisplay> makeMIDIDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
 std::unique_ptr<NativeDisplay> makeArrangeDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
 std::unique_ptr<NativeDisplay> makeTapeDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
+std::unique_ptr<NativeDisplay> makeFiveBraidsDisplay(AppModel& m, const PatchNode& n, const ModuleSpec& s);
 void arrangeDeactivate();     // a click on the canvas: arrange key shortcuts stop
 void startArrange(AppModel& m);
 void startMIDI();

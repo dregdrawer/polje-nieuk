@@ -60,6 +60,12 @@ static std::optional<WindowPalette> terminalPalette() {
     return WindowPalette { isLight, tone(0), tone(0), tone(0.3f), tone(0.4f), tone(0.3f), tone(lineC ? 1.0f : 0.9f), tone(0.55f) };
 }
 std::optional<WindowPalette> windowPalette() {
+    // over a background picture: see-through boxes (a light smoky tint, so the light ink reads on a bright picture
+    // too — the Mac draws the ink as the picture in negative instead, which JUCE can't do cheaply)
+    if (Theme::negative) {
+        auto w = [](float a) { return juce::Colour::fromFloatRGBA(a, a, a, 1.0f); };
+        return WindowPalette { false, juce::Colours::black.withAlpha(0.4f), juce::Colours::transparentBlack, w(0.3f), w(0.55f), w(0.3f), w(1), w(0.6f) };
+    }
     if (Theme::textMode()) return terminalPalette();
     auto c = colour(windows);
     if (!c) return std::nullopt;
@@ -90,6 +96,7 @@ bool light = false;
 int skin = 1;
 juce::uint32 phosphor = 0xFFC870;
 double ink = 0.5;
+bool negative = false;
 const Phosphor phosphors[5] = { { "amber", 0xFFC870 }, { "green", 0x5CFF6A }, { "white", 0xE6EEFF }, { "blue", 0x6FD3FF }, { "red", 0xFF6A4A } };
 using namespace CustomColours;
 namespace {
@@ -106,7 +113,7 @@ const TermPalette& term() {
                                     rgb(0x000000), rgb(0x000000), rgb(0x4A4A4A), rgb(0x151515), rgb(0x151515), rgb(0x8A8A85) };
     static juce::uint32 hudFor = 0xFFFFFFFF;
     static TermPalette hud;
-    if (skin == 2) {
+    if (skin == 2 && !negative) {
         if (hudFor != phosphor) {
             hudFor = phosphor;
             auto p = rgb(phosphor);
@@ -117,7 +124,7 @@ const TermPalette& term() {
         }
         return hud;
     }
-    return light ? lite : dark;
+    return light && !negative ? lite : dark;
 }
 bool looksLight() { return code() ? (skin == 1 && light) : light; }
 }
@@ -146,9 +153,9 @@ juce::Colour faint() { return inked(rawFaint()); }
 juce::Colour row() { if (textMode()) return box(); if (auto w = windowPalette()) return w->row; return code() ? term().row : light ? white(0.91f) : white(0.1f); }
 juce::Colour fill() { return inked(rawFill()); }
 juce::Colour defaultCable() { if (auto d = CustomColours::defaultCable()) return *d; return code() ? term().cable : light ? white(0.4f) : white(0.55f); }
-juce::Colour cable() { return inked(colour(cables).value_or(defaultCable())); }
+juce::Colour cable() { return inked(negative ? white(0.8f) : colour(cables).value_or(defaultCable())); }
 juce::Colour bar() { if (auto w = windowPalette()) return w->box; return code() ? term().bar : light ? white(0.97f) : juce::Colours::black; }
-juce::Colour inverse() { if (auto w = windowPalette()) return w->box; return code() ? term().box : light ? juce::Colours::white : juce::Colours::black; }
+juce::Colour inverse() { if (negative) return juce::Colours::black; if (auto w = windowPalette()) return w->box; return code() ? term().box : light ? juce::Colours::white : juce::Colours::black; }
 
 // The contrast (colours panel): more pushes everything toward full ink - the terminal's lines colour when one is
 // chosen, or black / white; less puts a ceiling on how far anything stands out from the box, so the brightest come
@@ -160,7 +167,7 @@ juce::Colour inked(juce::Colour c) {
     auto rawBox = box();
     juce::Colour to; double a;
     if (k > 0) {
-        auto lines = textMode() ? colour(cables) : std::nullopt;
+        auto lines = textMode() && !negative ? colour(cables) : std::nullopt;
         to = lines ? *lines : (boxIsLight() ? juce::Colours::black : juce::Colours::white);
         a = std::min(k * 2, 1.0) * 0.9;
     } else {
@@ -223,10 +230,10 @@ juce::Font mono(float size, bool bold) {
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     if (cache.size() > 400) cache.clear();
-    if (code()) {   // the pixel font Departure Mono (SIL OFL 1.1, Source/fonts), carried in the app; one weight
-        static auto face = juce::Typeface::createSystemTypefaceFor(BinaryData::DepartureMonoRegular_otf, BinaryData::DepartureMonoRegular_otfSize);
-        // drawn a touch smaller (0.636 em wide, SF Mono 0.6): labels keep the widths the layout was made for
-        return cache.emplace(key, juce::Font(juce::FontOptions(face).withHeight(size * 0.6f / 0.636f))).first->second;
+    if (code()) {   // Geist Mono (SIL OFL 1.1, Source/fonts), carried in the app: regular and semibold, 0.6 em wide like SF Mono
+        static auto regular = juce::Typeface::createSystemTypefaceFor(BinaryData::GeistMonoRegular_ttf, BinaryData::GeistMonoRegular_ttfSize);
+        static auto semibold = juce::Typeface::createSystemTypefaceFor(BinaryData::GeistMonoSemiBold_ttf, BinaryData::GeistMonoSemiBold_ttfSize);
+        return cache.emplace(key, juce::Font(juce::FontOptions(bold ? semibold : regular).withPointHeight(size))).first->second;   // em = size, as on the Mac
     }
     return cache.emplace(key, juce::Font(juce::FontOptions(family(), size * k, bold ? juce::Font::bold : juce::Font::plain))).first->second;
 }
@@ -285,10 +292,8 @@ juce::String fitText(const juce::String& s, float size, float width, bool bold) 
 
 // ---------------------------------------------------------------- GC
 
-float GC::calm(float ppp, float floor, float from, float span) {
-    float c = std::clamp((ppp - from) / span, floor, 1.0f);
-    float keep = (float) std::clamp((Theme::ink - 0.5) * 2, 0.0, 1.0);
-    return c + (1 - c) * keep;
+float GC::calm(float, float, float, float) {
+    return 1.0f;            // zoomed out, everything keeps its full contrast (the fading was taken out)
 }
 juce::Colour GC::ink(juce::Colour c) const {
     float k = calm();
@@ -328,7 +333,7 @@ void GC::text(const juce::String& s0, Pt at, float size, juce::Colour c, bool bo
     if (s0.isEmpty()) return;
     auto s = Theme::code() ? s0.toUpperCase() : s0;     // the code skins write in capitals
     // too small to read (zoomed out): a faint line where the words are, instead of a speckle of letters
-    if (size * ppp < 5) {
+    if (Theme::code() && size * ppp < 5) {        // (code skins only: classic keeps its letters)
         float w = textWidth(s, size), h = std::max(size * 0.3f, 1 / ppp);
         g.setColour(ink(c).withMultipliedAlpha(0.35f));
         g.fillRect(Rect(at.x - ax * w, at.y - ay * size + size * 0.35f, w, h));
@@ -399,6 +404,7 @@ float width(const std::string& k) {
     if (k == "roll" || k == "drums") return 410;
     if (k == "rack") return 480;
     if (k == "drumsynth") return 420;
+    if (k == "fivebraids") return 320;
     if (k == "slider") return 200;
     if (k == "knob") return 240;
     if (k == "comp") return 240;
@@ -466,7 +472,7 @@ float readoutHeight(const PatchNode& n) {
 std::pair<bool, bool> resizable(const std::string& k) { return { k != "in" && k != "out", readoutHeight(k) > 0 }; }
 bool hasReadout(const std::string& k) {
     static const std::set<std::string> s { "clock", "looper", "grain", "rec", "comp", "limit", "repeat", "gain", "mix", "sampler", "stretch", "peq",
-        "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "smix", "tape" };
+        "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "smix", "tape", "fivebraids" };
     return s.count(k) > 0;
 }
 float readoutHeight(const std::string& k) {
@@ -493,6 +499,7 @@ float readoutHeight(const std::string& k) {
     if (k == "clock") return 40;
     if (k == "scope") return 160;
     if (k == "wave") return 170;
+    if (k == "fivebraids") return 170;       // chord name, five faders, their buttons
     if (k == "chord") return 58;
     return hasReadout(k) ? readout : 0;
 }
@@ -591,6 +598,16 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
         for (int i : all) if (i >= globals && !(i >= b && i < b + shown) && patched.count(kParamPortBase + i)) r.push_back(i);
         return r;
     }
+    if (s.kind == "fivebraids") {
+        // the shared rows, then the selected voice's (the faders show one setting of all five)
+        int sel = std::clamp(int(std::round(param(n, "sel", 0))), 0, FiveBraidsLayout::voices - 1);
+        int b = FiveBraidsLayout::base(sel), g = FiveBraidsLayout::globals, pv = FiveBraidsLayout::perVoice;
+        std::vector<int> r;
+        for (int k = 0; k < g; ++k) r.push_back(k);
+        for (int k = b; k < b + pv; ++k) r.push_back(k);
+        for (int i : all) if (i >= g && !(i >= b && i < b + pv) && patched.count(kParamPortBase + i)) r.push_back(i);
+        return r;
+    }
     if (s.kind == "slider" || s.kind == "knob") {
         std::vector<int> r;
         for (int i : all) if (i < 3 || patched.count(kParamPortBase + i)) r.push_back(i);
@@ -628,9 +645,9 @@ float height(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) 
     }
     // samplerack / drumsynth: room for the most any pad's selection shows, so picking another pad doesn't resize the box
     int rows = int(rowParams(s, n).size());
-    if (s.kind == "rack" || s.kind == "drumsynth") {
+    if (s.kind == "rack" || s.kind == "drumsynth" || s.kind == "fivebraids") {
         auto m = n;
-        for (int k = 0; k < (s.kind == "rack" ? RackLayout::pads : DrumSynthLayout::voices); ++k) { m.params["sel"] = float(k); rows = std::max(rows, int(rowParams(s, m).size())); }
+        for (int k = 0; k < (s.kind == "rack" ? RackLayout::pads : s.kind == "fivebraids" ? FiveBraidsLayout::voices : DrumSynthLayout::voices); ++k) { m.params["sel"] = float(k); rows = std::max(rows, int(rowParams(s, m).size())); }
     }
     rows += hasTriggerRow(s) ? 1 : 0;
     return header + bodyHeight(n, s, hw) + (rows > 0 ? float(rows) * row + 4 : 0) + 4;

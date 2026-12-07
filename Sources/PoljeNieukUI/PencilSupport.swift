@@ -32,7 +32,10 @@ struct PortHoverOverlay: View {
                 guard r.contains(hp) else { continue }
                 if let pc, n.id == pc.node { continue }
                 for p in BoxLayout.visiblePorts(n, spec, hw) where pc.map({ p.output != $0.fromOutput }) ?? true {
-                    let s = model.toScreen(p.point)
+                    var s = model.toScreen(p.point)
+                    if Theme.textMode {   // terminal: the ports sit on the frame line, 4 points in from the edge
+                        s.x += (p.point.x > n.x + BoxLayout.width(n) / 2 ? -4 : 4) * z
+                    }
                     let d = hypot(s.x - hp.x, s.y - hp.y)
                     // a samplerack / drumsynth pad outlet: the sample's (voice's) name
                     let name = p.output ? (model.outletName(n, p.port) ?? p.name) : p.name

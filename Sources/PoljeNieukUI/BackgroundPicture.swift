@@ -27,6 +27,7 @@ import UniformTypeIdentifiers
             #else
             cached = NSImage(contentsOf: url).map { Image(nsImage: $0) }
             #endif
+            Theme.negative = cached != nil
         }
         return cached
     }
@@ -41,6 +42,7 @@ import UniformTypeIdentifiers
         #endif
         guard (try? data.write(to: url, options: .atomic)) != nil else { return false }
         loaded = false
+        _ = image
         CustomColours.version &+= 1
         return true
     }
@@ -48,6 +50,7 @@ import UniformTypeIdentifiers
     static func remove() {
         try? FileManager.default.removeItem(at: url)
         loaded = false
+        _ = image
         CustomColours.version &+= 1
     }
 }

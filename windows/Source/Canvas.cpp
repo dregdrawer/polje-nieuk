@@ -398,7 +398,7 @@ void Canvas::paint(juce::Graphics& g) {
     {
         float step = 24 * s;
         while (step < 8) step *= 4;
-        auto col = Theme::textMode() ? juce::Colours::transparentBlack : Theme::gridDot();   // terminal: a plain background
+        auto col = Theme::textMode() || !Theme::code() ? juce::Colours::transparentBlack : Theme::gridDot();   // terminal and classic: a plain background
         int w = getWidth() + int(std::ceil(step)) + 2, h = getHeight() + int(std::ceil(step)) + 2;
         if (gridImage.isNull() || gridStep != step || gridPx != px || gridColour != col || gridW != w || gridH != h) {
             gridStep = step; gridPx = px; gridColour = col; gridW = w; gridH = h;

@@ -68,7 +68,7 @@ enum CustomColours {
     }
 
     static func windowPalette() -> WindowPalette? {
-
+        if Theme.negative { return negativePalette }
         if Theme.textMode { return terminalPalette() }
         let slot: Slot = .windows
         let k = key(slot)
@@ -86,6 +86,12 @@ enum CustomColours {
         paletteCache[k] = p
         return p
     }
+
+    /// over a background picture: black boxes (vanish in difference mode), white ink (the picture in negative)
+    private static let negativePalette: WindowPalette = {
+        func w(_ a: Double) -> Color { Color(.sRGB, red: a, green: a, blue: a, opacity: 1) }
+        return WindowPalette(isLight: false, box: w(0), row: w(0), fill: w(0.3), border: w(0.55), faint: w(0.3), text: w(1), dim: w(0.6))
+    }()
 
     /// terminal: the boxes are the background's colour, and everything drawn on them comes from one ink — the
     /// "lines" colour (the cords' slot), or light / dark tones of the background when none is chosen.
@@ -147,6 +153,8 @@ struct ColourMenu: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
+        // redrawn in the new colours (reading the version), but never rebuilt: a rebuild ended a drag on the contrast bar
+        let _ = model.colourVersion
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(model.skin == 2 ? "colours · hud" : "colours · \(model.lightScheme ? "light" : "dark") scheme").font(Theme.title).foregroundStyle(Theme.text)

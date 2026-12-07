@@ -1411,9 +1411,15 @@ public:
                 }
                 auto reading = [&](int c) {
                     float mean = r[size_t(c * 4)], lo = r[size_t(c * 4 + 1)], hi = r[size_t(c * 4 + 2)], f = r[size_t(c * 4 + 3)];
-                    juce::String s2 = juce::String(c == 0 ? "A " : "B ") + volts(mean);
+                    // fixed-width fields (the font is monospaced), so the numbers stay put as they change
+                    juce::String s2 = juce::String(c == 0 ? "A " : "B ") + fmt("%+7.2f V", mean * 10);
                     if (hi - lo < 0.004f) s2 += "  " + note(mean);
-                    else { s2 += "  " + fmt("%.1f", lo * 10) + u8("\xe2\x80\xa6") + fmt("%.1f V", hi * 10); if (f > 0) s2 += "  " + hz(f); }
+                    else {
+                        auto range = fmt("%+.1f", lo * 10) + u8("\xe2\x80\xa6") + fmt("%+.1f V", hi * 10);
+                        while (range.length() < 14) range += " ";
+                        s2 += "  " + range;
+                        if (f > 0) s2 += "  " + (f >= 1000 ? fmt("%7.2f kHz", f / 1000) : fmt("%7.2f Hz", f));
+                    }
                     return s2;
                 };
                 std::vector<std::pair<juce::String, C>> lines;
@@ -1972,6 +1978,7 @@ std::unique_ptr<NativeDisplay> NativeDisplay::make(AppModel& m, const PatchNode&
     if (k == "midi") return makeMIDIDisplay(m, n, s);
     if (k == "arrange") return makeArrangeDisplay(m, n, s);
     if (k == "tape") return makeTapeDisplay(m, n, s);
+    if (k == "fivebraids") return makeFiveBraidsDisplay(m, n, s);
     if (k == "scope") return std::make_unique<ScopeDisplay>(m, n, s);
     if (k == "drumsynth") return std::make_unique<DrumSynthDisplay>(m, n, s);
     if (k == "rack") return std::make_unique<RackDisplay>(m, n, s);

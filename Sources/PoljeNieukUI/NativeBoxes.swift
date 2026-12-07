@@ -336,7 +336,7 @@ struct LivePart {
         let t = geo.titleRect
         if Theme.textMode {
             let tag = " (" + Theme.categoryTag(geo.spec.category) + ")"
-            let lead = node.bypassed ? " // " : " "      // switched off: commented out
+            let lead = " "      // switched off: faded, no mark
             let name = lead + fitText(geo.spec.name, size: 11, width: max(t.width - textWidth(tag + lead, size: 11) - 16, 24), bold: true)
             let nw = textWidth(name, size: 11, bold: true)
             let tw = textWidth(tag + " ", size: 11)
@@ -352,7 +352,7 @@ struct LivePart {
             // `name (type)` — commented out (`// name (type)`) when the box is switched off
             let tag = " (" + Theme.categoryTag(geo.spec.category) + ")"
             let parts: [(String, Color, Bool)] = node.bypassed
-                ? [("// ", Theme.comment, false), (geo.spec.name, Theme.comment, false), (tag, Theme.comment, false)]
+                ? [(geo.spec.name, Theme.comment, false), (tag, Theme.comment, false)]
                 : [("", Theme.keyword, false), (geo.spec.name, Theme.function, true), (tag, Theme.dim, false)]
             var x = t.minX
             for (k, (str, c, bold)) in parts.enumerated() {
@@ -583,7 +583,8 @@ struct LivePart {
                 let trackPort = p.output ? (p.port >= 3 && p.port < names.count) : p.port < names.count
                 if trackPort, let side = names[p.port].split(separator: " ").last {
                     let left = p.center.x < geo.w / 2
-                    let tx = Theme.textMode ? (left ? textFrame(geo.w, geo.h).minX + 4 : textFrame(geo.w, geo.h).maxX - 4) : (left ? 8 : geo.w - 8)
+                    let gap = p.size / 2 + 3        // clear of the circle centred on the frame line
+                    let tx = Theme.textMode ? (left ? textFrame(geo.w, geo.h).minX + gap : textFrame(geo.w, geo.h).maxX - gap) : (left ? 8 : geo.w - 8)
                     g.draw(LiveText(String(side), size: 8, color: Theme.comment), at: CGPoint(x: tx, y: p.center.y), anchor: left ? .leading : .trailing)
                 }
             }

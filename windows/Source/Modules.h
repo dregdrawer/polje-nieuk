@@ -28,5 +28,6 @@ Factory factoryBuffers(const std::string& kind);
 Factory factorySeq(const std::string& kind);
 Factory factoryInst(const std::string& kind);
 Factory factoryFM(const std::string& kind);
+Factory factoryBraids5(const std::string& kind);
 
 } // namespace pn

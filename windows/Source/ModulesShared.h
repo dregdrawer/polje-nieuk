@@ -294,6 +294,27 @@ private:
     std::unique_ptr<Impl> impl;
 };
 
+namespace FiveBraidsLayout {
+    constexpr int voices = 5, perVoice = 11, globals = 10;
+    inline int base(int v) { return globals + v * perVoice; }
+    inline int trigIndex(int v) { return globals + voices * perVoice + v; }
+    extern const std::vector<std::string> algos, voiceParams, notes, scaleNames;
+    struct Chord { std::string name; std::vector<int> iv; };
+    extern const std::vector<Chord> chords;
+    std::vector<int> chordOffsets(int c);
+    float note(int v, float freq, int root, int scale, int chord, int croot, int coct, float cv = 0);
+}
+
+class FiveBraidsNode : public DSPNode {
+public:
+    FiveBraidsNode(const ModuleSpec& s, double sr);
+    ~FiveBraidsNode() override;
+    void process(int frames, const float* const* in, uint64_t con, ProcessContext& ctx) override;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
 class WavetableNode : public DSPNode {
 public:
     static constexpr int frames = 4, points = 256, harmonics = points / 2, tableLen = 2048, levels = 8;

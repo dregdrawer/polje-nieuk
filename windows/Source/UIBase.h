@@ -48,6 +48,8 @@ namespace Theme {
     extern const Phosphor phosphors[5];
     /// the contrast of everything drawn on the boxes, 0...1, 0.5 as designed (remembered)
     extern double ink;
+    /// a background picture is set: see-through boxes, light ink (BackgroundPicture keeps it up to date)
+    extern bool negative;
     juce::Colour inked(juce::Colour c);
     /// a see-through amount that turns solid as the contrast goes past the middle
     inline float inkAlpha(float base) { return base + (1 - base) * (float) std::clamp((ink - 0.5) * 2, 0.0, 1.0); }

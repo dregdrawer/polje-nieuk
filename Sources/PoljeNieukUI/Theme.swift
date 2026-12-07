@@ -90,7 +90,12 @@ enum Theme {
         default: return String(c.lowercased().prefix(3))
         }
     }
-    static var term: TermPalette { skin == 2 ? termHUD : (light ? termLight : termDark) }
+    static var term: TermPalette { negative ? termDark : (skin == 2 ? termHUD : (light ? termLight : termDark)) }
+    /// A background picture is set: the canvas is white ink on black, laid over the picture in difference mode —
+    /// the black boxes vanish (see-through) and every line is the picture in negative.
+    nonisolated(unsafe) static var negative: Bool = FileManager.default.fileExists(atPath:
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("polje nieuk/background-picture").path)
     /// whether the skin's own colours are light (hud never is)
     static var looksLight: Bool { code ? (skin == 1 && light) : light }
 
@@ -117,7 +122,7 @@ enum Theme {
     static var fill: Color { inked(rawFill) }
     private static var rawFill: Color { win?.fill ?? (code ? term.fill : (light ? Color(white: 0.78) : Color(white: 0.24))) }
     static var cable: Color { inked(rawCable) }
-    private static var rawCable: Color { CustomColours.colour(.cables) ?? defaultCable }
+    private static var rawCable: Color { negative ? Color(white: 0.8) : (CustomColours.colour(.cables) ?? defaultCable) }
     static var defaultCable: Color { CustomColours.defaultCable() ?? (code ? term.cable : (light ? Color(white: 0.4) : Color(white: 0.55))) }
     static var bar: Color { win?.box ?? (code ? term.bar : (light ? Color(white: 0.97) : .black)) }
     /// text drawn on top of a `text`-coloured highlight
@@ -147,7 +152,7 @@ enum Theme {
         if k > 0 {
             // more: everything pushed toward full ink — the terminal's lines colour when one is chosen, or black
             // / white (pushing toward white washed a chosen colour out)
-            if textMode, let lines = CustomColours.colour(.cables) { to = parts(rgbValue(lines)) }
+            if textMode, !negative, let lines = CustomColours.colour(.cables) { to = parts(rgbValue(lines)) }
             else { to = boxIsLight ? (0, 0, 0) : (1, 1, 1) }
             a = min(k * 2, 1) * 0.9
         } else {
@@ -205,18 +210,17 @@ enum Theme {
     static var meterYellow: Color { skin == 2 ? termHUD.text : textMode ? dim : classicYellow }
     static var meterRed: Color { skin == 2 ? termHUD.selected : classicRed }
 
-    /// Departure Mono runs 0.636 em wide, SF Mono 0.6: set a touch smaller, every label keeps the width the
-    /// layout was made for (outlet labels pushed their activity lights into the displays).
-    static let pixelFontScale: CGFloat = 0.6 / 0.636
-    /// Every monospaced word in the app: SF Mono, or the pixel font Departure Mono in the terminal skin (one
-    /// weight: bold is the same face).
+    /// a scale for the code skins' font so every label keeps the width the layout was made for (SF Mono's 0.6 em)
+    static let pixelFontScale: CGFloat = 1     // Geist Mono is 0.6 em wide, like SF Mono
+    /// Every monospaced word in the app: SF Mono, or Geist Mono in the code skins (terminal, hud).
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         guard code, PixelFont.registered else { return .system(size: size, weight: weight, design: .monospaced) }
-        return .custom(PixelFont.name, fixedSize: size * pixelFontScale)
+        let bold = weight == .semibold || weight == .bold || weight == .heavy || weight == .black
+        return .custom(bold ? PixelFont.boldName : PixelFont.name, fixedSize: size * pixelFontScale)
     }
     /// The same for Core Text (native drawing, text fields).
     static func ctFont(_ size: CGFloat, bold: Bool) -> CTFont {
-        if code && PixelFont.registered { return CTFontCreateWithName(PixelFont.name as CFString, size * pixelFontScale, nil) }
+        if code && PixelFont.registered { return CTFontCreateWithName((bold ? PixelFont.boldName : PixelFont.name) as CFString, size * pixelFontScale, nil) }
         #if os(macOS)
         return NSFont.monospacedSystemFont(ofSize: size, weight: bold ? .semibold : .regular) as CTFont
         #else
@@ -304,6 +308,7 @@ enum BoxLayout {
         case "roll", "drums": return 410            // grid + outlet column beside it
         case "rack": return 480
         case "drumsynth": return 420
+        case "fivebraids": return 320
         case "fm": return 300
         case "plugin": return 240
         case "slider": return 200
@@ -406,7 +411,7 @@ enum BoxLayout {
 
     static func hasReadout(_ kind: String) -> Bool {
         ["clock", "looper", "grain", "rec", "comp", "limit", "repeat", "gain", "mix", "smix",
-         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "tape"].contains(kind)
+         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "tape", "fivebraids"].contains(kind)
     }
 
     /// Height of the live area under the ports (waveforms and curves are taller).
@@ -426,6 +431,7 @@ enum BoxLayout {
         case "knob": return 100
         case "rack": return 16 * 9 + 8 + 4 * 42 + 3 * 4 + 8
         case "drumsynth": return 4 * 14 + 8 + 42 + 8
+        case "fivebraids": return 170          // chord name, five faders, their ▶ buttons
         case "comp": return 92
         case "lfo": return 56
         case "fm": return 104                 // voice name, operators, the selected one's envelope
@@ -477,8 +483,8 @@ enum BoxLayout {
     /// How many rows the box makes room for. samplerack / drumsynth: the most any pad's selection shows (the
     /// selected pad's rows plus other pads' rows with cables), so picking another pad doesn't resize the box.
     static func rowCount(_ spec: ModuleSpec, _ node: PatchNode) -> Int {
-        guard spec.kind == "rack" || spec.kind == "drumsynth" else { return rowParams(spec, node).count }
-        let pads = spec.kind == "rack" ? RackLayout.pads : DrumSynthLayout.voices
+        guard ["rack", "drumsynth", "fivebraids"].contains(spec.kind) else { return rowParams(spec, node).count }
+        let pads = spec.kind == "rack" ? RackLayout.pads : spec.kind == "fivebraids" ? FiveBraidsLayout.voices : DrumSynthLayout.voices
         var n = node, most = 0
         for k in 0..<pads { n.params["sel"] = Float(k); most = max(most, rowParams(spec, n).count) }
         return most
@@ -538,6 +544,14 @@ enum BoxLayout {
             let n = DrumSynthLayout.shown
             return (0..<DrumSynthLayout.globals).map { $0 } + (b..<b + n).map { $0 }
                 + all.filter { $0 >= DrumSynthLayout.globals && !($0 >= b && $0 < b + n) && patched.contains(kParamPortBase + $0) }
+        }
+        if spec.kind == "fivebraids" {
+            // the shared rows, then the selected voice's (the faders show one setting of all five)
+            let sel = min(max(Int((node.params["sel"] ?? 0).rounded()), 0), FiveBraidsLayout.voices - 1)
+            let b = FiveBraidsLayout.base(sel), n = FiveBraidsLayout.perVoice, g = FiveBraidsLayout.globals
+            let patched = usage[node.id]?.ins ?? []
+            return (0..<g).map { $0 } + (b..<b + n).map { $0 }
+                + all.filter { $0 >= g && !($0 >= b && $0 < b + n) && patched.contains(kParamPortBase + $0) }
         }
         if spec.kind == "slider" || spec.kind == "knob" {
             // the controls themselves live in the display; their rows appear only while CV is patched into them

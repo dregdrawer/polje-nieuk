@@ -1445,7 +1445,7 @@ namespace BackgroundPicture {
 static juce::File file() { return PatchStore::folder().getChildFile("background-picture"); }
 static juce::Image cached; static bool loaded = false;
 const juce::Image& image() {
-    if (!loaded) { loaded = true; cached = file().existsAsFile() ? juce::ImageFileFormat::loadFrom(file()) : juce::Image(); }
+    if (!loaded) { loaded = true; cached = file().existsAsFile() ? juce::ImageFileFormat::loadFrom(file()) : juce::Image(); Theme::negative = cached.isValid(); }
     return cached;
 }
 bool set(const juce::File& f) {

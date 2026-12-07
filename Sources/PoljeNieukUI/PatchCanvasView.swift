@@ -63,9 +63,10 @@ struct PatchCanvasView: View {
                 // moving SwiftUI's own copy made it re-place every box, every port and every gesture
                 // on each frame — panning a 26-box patch took a whole core
                 NodesHost(model: model, hover: hover)
+                    .blendMode(Theme.negative ? .difference : .normal)       // over a picture: see-through boxes, lines in negative
                 // the cable you're dragging: a light layer on top, so following the pointer
                 // doesn't redraw every box and cable
-                if model.pendingCable != nil { PendingCableView(model: model).allowsHitTesting(false) }
+                if model.pendingCable != nil { PendingCableView(model: model).allowsHitTesting(false).blendMode(Theme.negative ? .difference : .normal) }
                 if let m = marquee ?? model.rightMarquee {
                     Rectangle().fill(Theme.text.opacity(0.06))
                         .overlay(Rectangle().stroke(Theme.text.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -292,7 +293,7 @@ struct PatchCanvasView: View {
             let oy = model.viewOffset.height.truncatingRemainder(dividingBy: step)
             // the dots are drawn once (for this zoom and window size) and only slid along while panning:
             // redrawing them every frame was most of the cost of panning an empty canvas
-            if !Theme.textMode {        // terminal: a plain background
+            if !Theme.textMode && Theme.code {        // terminal and classic: a plain background (hud keeps its graticule)
                 GridDots(step: step, size: g.size, colourVersion: CustomColours.version, light: Theme.light)
                     .equatable()
                     .offset(x: (ox > 0 ? ox - step : ox), y: (oy > 0 ? oy - step : oy))

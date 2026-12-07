@@ -261,14 +261,9 @@ final class ArrangeDisplay: NativeDisplay {
         let lx0 = max(geo.x(la, v), geo.area.minX), lx1 = min(geo.x(lb, v), geo.area.maxX)
         if lx1 > lx0 && !chrome {
             g.fill(Path(CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height)), with: .color(Theme.code ? Theme.text.opacity(loopOn ? 0.18 : 0.07) : (loopOn ? Theme.fill : Theme.faint.opacity(0.5))))   // terminal / hud: a tint, so the bar numbers on it always show
-            if Theme.code {   // and a hairline frame round it
-                let lr = CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height), px = 1 / g.pixelsPerPoint
-                let c = Theme.text.opacity(loopOn ? 0.7 : 0.35)
-                g.pixelRect(CGRect(x: lr.minX, y: lr.minY, width: lr.width, height: px), with: .color(c))
-                g.pixelRect(CGRect(x: lr.minX, y: lr.maxY - px, width: lr.width, height: px), with: .color(c))
-                g.pixelRect(CGRect(x: lr.minX, y: lr.minY, width: px, height: lr.height), with: .color(c))
-                g.pixelRect(CGRect(x: lr.maxX - px, y: lr.minY, width: px, height: lr.height), with: .color(c))
-            }
+            // and a thin grey frame round it
+            g.pixelFrame(CGRect(x: lx0 + o.x, y: ru.minY, width: lx1 - lx0, height: ru.height), pixels: 1,
+                         with: .color(Theme.text.opacity(loopOn ? 0.35 : 0.2)))
         }
         // spaced by how far apart lines are on screen: zooming out (the timeline or the canvas) thins the grid
         let screenPPB = v.ppb * max(model.viewScale, 0.01)
@@ -429,7 +424,8 @@ final class ArrangeDisplay: NativeDisplay {
                          label: missing ? "missing: " + name : name, missing: missing, wave: picture == nil)
             }
             if let p = picture {
-                g.drawImage(p.image, in: CGRect(x: geo.x(p.start, v) + o.x, y: area.minY, width: CGFloat(p.beats) * v.ppb, height: area.height))
+                g.drawImage(p.image, in: CGRect(x: geo.x(p.start, v) + o.x, y: area.minY, width: CGFloat(p.beats) * v.ppb, height: area.height),
+                            alpha: g.calm * g.calm)       // as faint as the drawn waveforms (their colour fades, then the mark)
             }
             // the loop: a line at each end, down through the tracks
             for b in [la, lb] {
@@ -465,6 +461,8 @@ final class ArrangeDisplay: NativeDisplay {
                 drawClip(g, q, c, audio, spbSec: spbSec, v: v, area: area, selected: true, label: p.name, missing: false, ghost: true)
             }
         }
+        // a thin grey frame round the timeline (ruler and tracks)
+        if !chrome { g.pixelFrame(ru.union(area), pixels: 1, with: .color(Theme.text.opacity(0.3))) }
     }
 
     /// The waveforms of the tracks in view, as one picture three views wide (the view in the middle).

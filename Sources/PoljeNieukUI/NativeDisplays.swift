@@ -60,6 +60,7 @@ import PoljeNieukCore
         case "wave": return WaveDisplay(model: model, node: node, spec: spec)
         case "scope": return ScopeDisplay(model: model, node: node, spec: spec)
         case "drumsynth": return DrumSynthDisplay(model: model, node: node, spec: spec)
+        case "fivebraids": return FiveBraidsDisplay(model: model, node: node, spec: spec)
         case "rack": return RackDisplay(model: model, node: node, spec: spec)
         case "slider", "knob": return ControlsDisplay(model: model, node: node, spec: spec)
         case "peq": return EQDisplay(model: model, node: node, spec: spec)

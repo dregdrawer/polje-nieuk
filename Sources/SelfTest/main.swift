@@ -987,7 +987,7 @@ func exercise(_ kind: String, params: [String: Float], seconds: Double, hostRate
 /// Sound sources and modulators keep producing output in silence; effects should settle.
 let selfSounding: Set<String> = ["clock", "keys", "seq", "turing", "roll", "drums", "lfo", "atten", "slider", "knob",
                                  "chance", "macro", "shapes", "modal", "resonator", "looper",
-                                 "sampler", "grain", "stretch", "texture", "haze", "in", "env", "xmod", "wave", "chord"]
+                                 "sampler", "grain", "stretch", "texture", "haze", "in", "env", "xmod", "wave", "chord", "fivebraids"]
 var moduleProblems: [String] = []
 var sweepRuns = 0
 var sweepPeak: Float = 0
@@ -2570,6 +2570,55 @@ do {
                  PatchCable(fromNode: sc2.id, fromPort: 0, toNode: out3.id, toPort: 0)]
     let (thru, _) = runPatch(pt)
     check(abs((thru.last ?? 0) - 0.1) < 1e-6, "scope~ on a pitch cable: passes it through, still exactly 1 V/oct at out~ (\(thru.last ?? 0))")
+}
+
+print("five braids")
+do {
+    // at its defaults: five drones (minor pentatonic on C), in stereo
+    let (n0, o0) = runSource("fivebraids", seconds: 1)
+    let l = rms(o0[0][24000...]), r = rms(o0[1][24000...])
+    check(l > 0.02 && r > 0.02 && (o0[0] + o0[1]).allSatisfy { $0.isFinite && abs($0) <= 1 },
+          "five braids~ drones in stereo at its defaults, within ±1 (L \(l) R \(r))")
+    let notes = (0..<5).map { Int(n0.readouts[$0].rounded()) }
+    check(notes == [48, 51, 55, 60, 63], "five braids~ voices sit on C minor pentatonic: \(notes)")
+    // every algorithm sounds and stays finite and bounded
+    var quiet: [String] = []
+    for (k, name) in FiveBraidsLayout.algos.enumerated() {
+        let (_, o) = runSource("fivebraids", params: ["algo": Float(k)], seconds: 0.5)
+        let v = rms(o[0][12000...])
+        if !(v > 0.005) || !o[0].allSatisfy({ $0.isFinite && abs($0) <= 1 }) { quiet.append("\(name) \(v)") }
+    }
+    check(quiet.isEmpty, "five braids~ all \(FiveBraidsLayout.algos.count) algorithms sound, finite and bounded \(quiet)")
+    // a chord: A m7 — the bass an octave under the root, then the chord tones
+    let (n1, _) = runSource("fivebraids", params: ["chord": 12, "croot": 9], seconds: 0.1)
+    let chord = (0..<5).map { Int(n1.readouts[$0].rounded()) }
+    check(chord == [45, 60, 64, 67, 69], "five braids~ chord Am7 sets the voices: \(chord)")
+    // short decays: silent after a while, a trigger brings a voice back
+    var dp: [String: Float] = [:]
+    for k in 1...5 { dp["d\(k)"] = 100 }
+    let (_, o2) = runSource("fivebraids", params: dp, seconds: 2)
+    let tail = rms(o2[0][72000...])
+    var fired = false
+    let (_, o4) = { () -> (DSPNode, [[Float]]) in
+        let h = GraphHost(sampleRate: sr)
+        var p = Patch()
+        let pn = PatchNode(kind: "fivebraids", x: 0, y: 0, params: dp)
+        p.nodes = [pn]
+        h.load(p); h.prepareForStart()
+        let node = h.node(pn.id)!
+        let ins = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); ins[0] = .allocate(capacity: 256)
+        ins[0].update(repeating: 0, count: 256)
+        let outs = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); outs[0] = .allocate(capacity: 256)
+        var res = [[Float]](repeating: [], count: node.outputs.count)
+        for b in 0..<Int(2.5 * sr / Double(kMaxBlock)) {
+            if b == Int(2 * sr / Double(kMaxBlock)) { node.base[FiveBraidsLayout.trigIndex(2)] = 1; fired = true }
+            h.process(frames: kMaxBlock, inputs: ins, inputCount: 0, outputs: outs, outputCount: 1)
+            for (k, o) in node.outputs.enumerated() { res[k].append(contentsOf: UnsafeBufferPointer(start: o, count: kMaxBlock)) }
+        }
+        return (node, res)
+    }()
+    let after = rms(o4[0][96000..<98400])
+    check(tail < 1e-4 && fired && after > 0.01, "five braids~ short decays fall silent (\(tail)); voice 3's ▶ plays it again (\(after))")
 }
 
 print(failures == 0 ? "\nAll checks passed." : "\n\(failures) check(s) failed.")

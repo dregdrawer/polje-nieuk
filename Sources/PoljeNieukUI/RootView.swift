@@ -60,7 +60,7 @@ public struct PoljeNieukRootView: View {
         // disturbs the colour picker you're using
         .overlay(alignment: .topTrailing) {
             // rebuilt with every colour change: its buttons kept the colours they were first drawn in
-            if model.showColours { ColourMenu(model: model).id(model.colourVersion).padding(.top, 34).menuFrame("colours") }
+            if model.showColours { ColourMenu(model: model).padding(.top, 34).menuFrame("colours") }
         }
         .background(Theme.bg)
         .preferredColorScheme(model.lightScheme && model.skin != 2 ? .light : .dark)

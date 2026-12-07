@@ -1273,6 +1273,19 @@
       "params": {},
       "x": -860,
       "y": 1620
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "F1BE0000-0000-4000-8000-000000000005",
+      "kind": "fivebraids",
+      "params": {
+        "chord": 12,
+        "croot": 9
+      },
+      "x": 0,
+      "y": 2320
     }
   ],
   "version": 12

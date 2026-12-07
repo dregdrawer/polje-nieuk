@@ -195,9 +195,9 @@ public:
             float lx0 = std::max(geo.x(la, v), geo.area().getX()), lx1 = std::min(geo.x(lb, v), geo.area().getRight());
             if (lx1 > lx0) {
                 Rect lr(lx0 + o.x, ru.getY(), lx1 - lx0, ru.getHeight());
-                // the code skins: a tint (the bar numbers on it always show) and a hairline frame round it
+                // the code skins: a tint (the bar numbers on it always show); a thin grey frame round it in every skin
                 g.fill(lr, Theme::code() ? Theme::text().withMultipliedAlpha(loopOn ? 0.18f : 0.07f) : (loopOn ? Theme::fill() : Theme::faint().withMultipliedAlpha(0.5f)));
-                if (Theme::code()) g.frame(lr, 1, Theme::text().withMultipliedAlpha(loopOn ? 0.7f : 0.35f));
+                g.frame(lr, 1, Theme::text().withMultipliedAlpha(loopOn ? 0.35f : 0.2f));
             }
         }
         // spaced by how far apart lines are on screen: zooming out (the timeline or the canvas) thins the grid
@@ -314,6 +314,7 @@ public:
                 drawClip(g, q, c, audio, spbSec, v, areaS, true, pv.name, false, true);
             }
         });
+        if (!chrome) g.frame(ru.getUnion(areaS), 1, Theme::text().withMultipliedAlpha(0.3f));   // a thin grey frame round the timeline
     }
 
     template <class At>

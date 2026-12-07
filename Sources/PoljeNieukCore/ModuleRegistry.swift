@@ -392,6 +392,12 @@ public enum ModuleRegistry {
                             // stored last so cables into the other rows keep their slots; shown before decay
                             ParamSpec("attack", "attack", 0, 2000, 0, unit: "ms", curve: .cubic)],
                    factory: { ShapesNode(spec: $0, sampleRate: $1) }),
+        ModuleSpec(kind: "fivebraids", name: "five braids", category: "Instruments",
+                   summary: "Five macro-oscillator voices sharing one of 19 algorithms: a scale, glide and 32 chords; one set of faders plays a setting across all five",
+                   aliases: ["braids", "five", "drone", "chord", "chords", "poly", "oscillator", "voices", "pad", "macro", "scale"],
+                   inputs: ["pitch", "trig"], outputs: ["L", "R"],
+                   params: FiveBraidsLayout.params(),
+                   factory: { FiveBraidsNode(spec: $0, sampleRate: $1) }),
         ModuleSpec(kind: "wave", name: "wave", category: "Instruments",
                    summary: "Wavetable synth: draw four waves yourself (Apple Pencil, finger or mouse) and morph between them",
                    aliases: ["wavetable", "draw", "drawn", "pencil", "oscillator", "vco", "synth", "voice", "wave", "custom"],
