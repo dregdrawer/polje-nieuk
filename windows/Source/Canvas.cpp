@@ -51,6 +51,7 @@ int64_t Canvas::keyFor(const PatchNode& n, const std::vector<const PatchCable*>&
     LiveSig::mix(h, model.hw.inputs); LiveSig::mix(h, model.hw.outputs);
     LiveSig::mix(h, model.transport);
     LiveSig::mix(h, model.autoRecording.count(n.id) ? 1 : 0);
+    LiveSig::mix(h, model.erasing.count(n.id) ? 3 : 0);
     LiveSig::mix(h, CustomColours::version * 2 + (Theme::light ? 1 : 0));
     if (n.kind == "rack") {
         if (auto* r = dynamic_cast<RackNode*>(model.node(n.id))) for (auto& s : r->padNames) LiveSig::mix(h, int64_t(std::hash<std::string>()(s)));
@@ -863,6 +864,7 @@ void Canvas::ended(Pt screen, bool cancelled) {
                 case BoxGeo::collapse: model.toggleCollapsed(id); break;
                 case BoxGeo::close: model.removeNode(id); break;
                 case BoxGeo::clearPattern: model.clearPattern(id); break;
+                case BoxGeo::eraser: model.toggleEraser(id); repaint(); break;
                 case BoxGeo::resetAuto: model.clearAutomation(id); break;
                 case BoxGeo::audioMenu: {
                     auto* m = &model;

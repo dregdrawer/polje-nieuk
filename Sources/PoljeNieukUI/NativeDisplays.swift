@@ -410,7 +410,7 @@ final class TuringDisplay: NativeDisplay {
 
 final class GridDisplay: NativeDisplay {
     private var paint: Float?
-    private enum Grab { case none, scroll, paint, note(start: Int, row: Int, created: Bool), velocity }
+    private enum Grab { case none, scroll, paint, erase, note(start: Int, row: Int, created: Bool), velocity }
     private var grab = Grab.none
     private var isRoll: Bool { spec.kind == "roll" }
     private func inner(_ r: CGRect) -> CGRect { r.insetBy(dx: 0, dy: spec.kind == "drums" ? 3 : 4) }
@@ -520,6 +520,16 @@ final class GridDisplay: NativeDisplay {
         guard step >= 0 && step < v.len && row >= 0 && row < v.rows else { return nil }
         return (step, row)
     }
+    /// the eraser: clear the note (roll) or hit (drums) under the pointer
+    private func erase(_ p: CGPoint, _ r: CGRect) {
+        guard let v = view, let c = cell(p, r) else { return }
+        if let n = roll {
+            let row = c.row + v.base
+            if let start = n.noteStart(c.step, row) { deleteNote(n, start: start, row: row) }
+        } else if v.isOn(c.step, c.row) {
+            v.set(c.step, c.row, false)
+        }
+    }
     /// drums: paint cells on / off
     private func edit(_ p: CGPoint, _ r: CGRect) {
         guard let v = view, let c = cell(p, r) else { return }
@@ -559,6 +569,7 @@ final class GridDisplay: NativeDisplay {
         if isRoll && barRect(r).insetBy(dx: -3, dy: 0).contains(p) { grab = .scroll; scroll(to: p, r); return true }
         if isRoll && laneRect(r).contains(p) { grab = .velocity; setVelocity(p, r); return true }
         guard gridRect(r).contains(p) else { return false }
+        if model.erasing.contains(id) { grab = .erase; erase(p, r); return true }
         if let n = roll, let v = view, let c = cell(p, r) {
             let row = c.row + v.base
             if let start = n.noteStart(c.step, row) {
@@ -579,6 +590,7 @@ final class GridDisplay: NativeDisplay {
         case .scroll: scroll(to: p, r)
         case .velocity: setVelocity(p, r)
         case .paint: edit(p, r)
+        case .erase: erase(p, r)
         case .note(let start, let row, _):
             guard let n = roll, let v = view, info.moved else { return }
             let i = gridRect(r), cw = i.width / CGFloat(max(v.len, 1))
@@ -953,7 +965,7 @@ final class ControlsDisplay: NativeDisplay {
         let anyTarget = (0..<v.count).contains { v.target($0) != nil }
         return ControlCell(style: style, index: k, node: d, model: model, nodeID: id, range: v.range,
                            value: node.params["v\(k + 1)"] ?? 0.5, targetModule: t?.module, targetParam: t?.param,
-                           targetValue: t?.value, reserveLabel: anyTarget)
+                           targetValue: t?.value, reserveLabel: anyTarget, name: model.controlName(node, k))
     }
     override func parts(_ r: CGRect) -> [LivePart] {
         cells(r).enumerated().map { k, c in
@@ -961,6 +973,7 @@ final class ControlsDisplay: NativeDisplay {
                 guard let self, let cell = self.cell(k) else { return 0 }
                 var h = LiveSig.q(Float(cell.live), 512)
                 LiveSig.mix(&h, cell.label.hashValue)
+                LiveSig.mix(&h, (cell.name ?? "").hashValue)
                 return h
             }) { [weak self] g, size in
                 guard let self, let cell = self.cell(k) else { return }
@@ -971,6 +984,12 @@ final class ControlsDisplay: NativeDisplay {
     override func press(_ p: CGPoint, _ r: CGRect, _ info: PointerInfo) -> Bool {
         guard let k = cells(r).firstIndex(where: { $0.contains(p) }) else { return false }
         grabbed = k
+        if info.clickCount >= 2 && p.y >= cells(r)[k].maxY - 16 {
+            // the name line under the control: rename it
+            model.renamingControl = AppModel.ControlRename(id: id, index: k, name: model.controlName(node, k) ?? "")
+            grabbed = nil
+            return true
+        }
         if info.clickCount >= 2 {
             model.setParam(id, ControlsLayout.valueIndex(k), 0.5); model.scheduleAutosave()
             grabbed = nil
@@ -1186,6 +1205,7 @@ class PadsDisplay: NativeDisplay {
         let s = Int((p.x - gr.minX) / cw), lane = Int((p.y - gr.minY) / laneHeight)
         guard s >= 0 && s < len && lane >= 0 && lane < lanes else { return }
         let i = lane * steps + s
+        if model.erasing.contains(id) { h[i] = 0; return }          // the eraser: clear whatever it passes over
         if paint == nil { paint = h[i] > 0.5 ? 0 : 1 }
         h[i] = paint!
     }

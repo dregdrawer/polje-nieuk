@@ -86,6 +86,8 @@ struct ControlCell: View {
     let targetParam: String?
     let targetValue: (() -> String)?
     let reserveLabel: Bool
+    /// the control's own name (double-click the name line to give it one); its number when it has none
+    var name: String? = nil
     @State var start: Float?
 
     /// Cut a label to the width available (monospaced small type ≈ 5.6 pt per character).
@@ -111,6 +113,12 @@ struct ControlCell: View {
     }
 
     var param: Int { ControlsLayout.valueIndex(index) }
+    /// The line under the control: its number (or name) and value; a name alone when both don't fit.
+    func nameLine(_ width: CGFloat) -> String {
+        guard let name else { return width < 44 ? label : "\(index + 1)  \(label)" }
+        let both = "\(name)  \(label)"
+        return textWidth(both, size: 9) <= width - 4 ? both : name
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -162,7 +170,7 @@ struct ControlCell: View {
         let cap = CGRect(x: size.width / 2 - capW / 2, y: y - 6, width: capW, height: 12)
         ctx.fill(Path(roundedRect: cap, cornerRadius: Theme.code ? 0 : 2), with: .color(Theme.text))
         ctx.fill(Path(CGRect(x: cap.minX + 3, y: y - 0.5, width: cap.width - 6, height: 1)), with: .color(Theme.box))
-        ctx.draw(LiveText(fit(size.width < 44 ? label : "\(index + 1)  \(label)", size.width), size: 9, color: Theme.dim),
+        ctx.draw(LiveText(fit(nameLine(size.width), size.width), size: 9, color: Theme.dim),
                  at: CGPoint(x: size.width / 2, y: size.height - labelH / 2), anchor: .center)
     }
 
@@ -205,7 +213,7 @@ struct ControlCell: View {
                 ctx.stroke(arc(from: start, to: start + sweep * v), with: .color(Theme.text), style: StrokeStyle(lineWidth: lw, lineCap: .butt))
             }
         }
-        ctx.draw(LiveText(fit(size.width < 44 ? label : "\(index + 1)  \(label)", size.width), size: 9, color: Theme.dim),
+        ctx.draw(LiveText(fit(nameLine(size.width), size.width), size: 9, color: Theme.dim),
                  at: CGPoint(x: size.width / 2, y: size.height - labelH / 2), anchor: .center)
     }
 

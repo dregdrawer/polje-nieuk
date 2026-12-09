@@ -6,7 +6,7 @@
 namespace pn {
 
 struct BoxGeo {
-    enum Button { bypass, clearPattern, autoRec, resetAuto, audioMenu, close, collapse };
+    enum Button { bypass, clearPattern, eraser, autoRec, resetAuto, audioMenu, close, collapse };
     BoxGeo(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, bool selected, AppModel& m);
     const PatchNode* node; const ModuleSpec* spec; HardwareCounts hw;
     float w, h;

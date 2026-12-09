@@ -79,6 +79,9 @@ public:
     juce::String inputName = juce::String::fromUTF8("\xe2\x80\x94"), outputName = juce::String::fromUTF8("\xe2\x80\x94");
     std::vector<juce::File> browserFolders;
     std::set<juce::String> autoRecording, insertCandidates;
+    /// drum rolls / piano roll: the eraser is on (a press or drag on the grid clears what it passes over; not saved)
+    std::set<juce::String> erasing;
+    void toggleEraser(const juce::String& id) { if (erasing.count(id)) erasing.erase(id); else erasing.insert(id); }
     std::map<juce::String, std::set<int>> loadingPads;
     juce::String audioImportTarget;
     bool hasUserDefault = false;

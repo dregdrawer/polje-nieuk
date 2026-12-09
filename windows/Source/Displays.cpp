@@ -719,6 +719,13 @@ public:
         if (!paint) paint = isOn(c->first, c->second) ? 0.0f : 1.0f;
         if (auto* cs = cells()) cs[(c->second + base()) * S + c->first] = *paint == 1 ? 1.0f : 0.0f;
     }
+    /// the eraser: clear the note (roll) or hit (drums) under the pointer
+    void erase(Pt pt, Rect r) {
+        auto c = cell(pt, r); if (!c) return;
+        int row = c->second + base();
+        if (auto* n = roll()) { if (auto st = n->noteStart(c->first, row)) deleteNote(*n, *st, row); }
+        else if (auto* cs = cells()) cs[row * S + c->first] = 0;
+    }
     void setNote(RollNode& n, int start, int row, int length, int L) {
         int e = start + 1;
         while (e < S && n.carries(e, row)) { n.grid[size_t(row * S + e)] = 0; ++e; }
@@ -753,6 +760,7 @@ public:
         if (isRoll() && barRect(r).expanded(3, 0).contains(pt)) { mode = Mode::scroll; scrollTo(pt, r); return true; }
         if (isRoll() && laneRect(r).contains(pt)) { mode = Mode::velocity; setVelocity(pt, r); return true; }
         if (!gridRect(r).contains(pt)) return false;
+        if (model.erasing.count(id)) { mode = Mode::erase; erase(pt, r); return true; }
         if (auto* n = roll()) {
             auto c = cell(pt, r); if (!c) return true;
             int row = c->second + base();
@@ -768,6 +776,7 @@ public:
             case Mode::scroll: scrollTo(pt, r); break;
             case Mode::velocity: setVelocity(pt, r); break;
             case Mode::paint: paintCell(pt, r); break;
+            case Mode::erase: erase(pt, r); break;
             case Mode::note: {
                 auto* n = roll(); if (!n || !info.moved) break;
                 auto i = gridRect(r); int L = len();
@@ -801,7 +810,7 @@ public:
         return true;
     }
 private:
-    enum class Mode { none, scroll, paint, note, velocity } mode = Mode::none;
+    enum class Mode { none, scroll, paint, erase, note, velocity } mode = Mode::none;
     std::optional<float> paint;
     int noteStart = 0, noteRow = 0; bool created = false;
     float rest = 0;
@@ -1505,13 +1514,45 @@ public:
         }
         return twoLines ? 23.0f : 12.0f;
     }
+    /// the control's own name (kept in the patch as "n1" ... "n8"), none when it has none
+    std::optional<juce::String> ctlName(int k) const {
+        auto it = node.data.find("n" + std::to_string(k + 1));
+        if (it == node.data.end() || it->second.empty()) return std::nullopt;
+        std::string s;
+        for (float f : it->second) if (std::isfinite(f) && f >= 32 && f < 127) s.push_back(char(int(f)));
+        if (s.empty()) return std::nullopt;
+        return juce::String(s);
+    }
+    /// the line under the control: its number (or name) and value; a name alone when both don't fit
+    juce::String nameLine(int k, const juce::String& lab, float width) const {
+        auto name = ctlName(k);
+        if (!name) return width < 44 ? lab : juce::String(k + 1) + "  " + lab;
+        auto both = *name + "  " + lab;
+        return textWidth(both, 9) <= width - 4 ? both : *name;
+    }
+    void rename(int k) {
+        auto* w = new juce::AlertWindow("Name this control", "Empty goes back to its number.", juce::MessageBoxIconType::NoIcon);
+        w->addTextEditor("name", ctlName(k).value_or(""));
+        w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+        w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+        auto* m = &model;
+        auto nid = id;
+        w->enterModalState(true, juce::ModalCallbackFunction::create([w, m, nid, k](int r) {
+            if (r != 1) return;
+            std::vector<float> v;
+            for (auto c : w->getTextEditorContents("name").trim().toStdString())
+                if (uint8_t(c) >= 32 && uint8_t(c) < 127 && v.size() < 40) v.push_back(float(uint8_t(c)));
+            m->setData(nid, "n" + std::to_string(k + 1), v);
+            m->scheduleAutosave();
+        }), true);
+    }
     void drawCell(GC& g, Pt size, int k) {
         auto t = target(k);
         bool reserve = false;
         for (int j = 0; j < count(); ++j) if (target(j)) reserve = true;
         float lv = live(k);
         auto lab = label(k, t);
-        juce::String text = fit(size.x < 44 ? lab : juce::String(k + 1) + "  " + lab, size.x);
+        juce::String text = fit(nameLine(k, lab, size.x), size.x);
         const float labelH = 14;
         if (slider()) {
             float top = std::max(drawTarget(g, size, size.y > 110, reserve, t), 0.0f) + 6;
@@ -1554,6 +1595,7 @@ public:
             list.push_back(part("cell" + std::to_string(k), cs[size_t(k)], [this, k] {
                 int64_t h = LiveSig::q(live(k), 512);
                 LiveSig::mix(h, label(k, target(k)).hashCode64());
+                LiveSig::mix(h, ctlName(k).value_or("").hashCode64());
                 return h;
             }, [this, k](GC& g, Pt size) { drawCell(g, size, k); }, 2));
         return list;
@@ -1564,6 +1606,7 @@ public:
         for (int j = 0; j < int(cs.size()); ++j) if (cs[size_t(j)].contains(pt)) k = j;
         if (k < 0) return false;
         grabbed = k;
+        if (info.clickCount >= 2 && pt.y >= cs[size_t(k)].getBottom() - 16) { rename(k); grabbed = -1; return true; }   // the name line: rename it
         if (info.clickCount >= 2) { model.setParam(id, ControlsLayout::valueIndex(k), 0.5f); model.scheduleAutosave(); grabbed = -1; return true; }
         startV = p("v" + std::to_string(k + 1), 0.5f);
         return true;
@@ -1867,6 +1910,7 @@ public:
         int s = int((pt.x - gr.getX()) / cw), lane = int((pt.y - gr.getY()) / laneHeight());
         if (s < 0 || s >= L || lane < 0 || lane >= lanes()) return;
         int i = lane * steps() + s;
+        if (model.erasing.count(id)) { h[i] = 0; return; }          // the eraser: clear whatever it passes over
         if (!paint) paint = h[i] > 0.5f ? 0.0f : 1.0f;
         h[i] = *paint;
     }

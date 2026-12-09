@@ -752,6 +752,14 @@ void waveform(GC& g, Pt c) {
     for (int k = 0; k < 5; ++k) { float x = c.x - 4 + float(k) * 2; p.startNewSubPath(x, c.y - hs[k] / 2); p.lineTo(x, c.y + hs[k] / 2); }
     g.stroke(p, Theme::dim(), 1.1f, true);
 }
+void eraser(GC& g, Pt c, bool on) {
+    if (on) g.fill(Rect(c.x - 7, c.y - 7, 14, 14), Theme::text());
+    juce::Path p;
+    p.startNewSubPath(c.x - 4, c.y + 1); p.lineTo(c.x + 1, c.y - 4); p.lineTo(c.x + 4, c.y - 1); p.lineTo(c.x - 1, c.y + 4); p.closeSubPath();
+    p.startNewSubPath(c.x - 1.5f, c.y - 1.5f); p.lineTo(c.x + 1.5f, c.y + 1.5f);
+    p.startNewSubPath(c.x - 1, c.y + 4); p.lineTo(c.x + 4, c.y + 4);
+    g.stroke(p, on ? Theme::inverse() : Theme::dim(), 1, true);
+}
 void trash(GC& g, Pt c) {
     juce::Path p;
     p.startNewSubPath(c.x - 3.5f, c.y - 2.5f); p.lineTo(c.x + 3.5f, c.y - 2.5f);

@@ -83,7 +83,7 @@ struct LivePart {
 // MARK: - Where things are
 
 @MainActor struct BoxGeo {
-    enum Button: Hashable { case bypass, clearPattern, autoRec, resetAuto, audioMenu, close, collapse }
+    enum Button: Hashable { case bypass, clearPattern, eraser, autoRec, resetAuto, audioMenu, close, collapse }
 
     let node: PatchNode
     let spec: ModuleSpec
@@ -104,7 +104,7 @@ struct LivePart {
             if model.hasAutomation(node) { right.append((.resetAuto, 15)) }
             right.append((.autoRec, 15))
         }
-        if AppModel.patternKinds.contains(node.kind) && !node.collapsed { right.append((.clearPattern, 15)) }
+        if AppModel.patternKinds.contains(node.kind) && !node.collapsed { right.append((.clearPattern, 15)); right.append((.eraser, 15)) }
         var x = w - 4
         var leftmost = x
         for (k, (btn, bw)) in right.enumerated() {
@@ -324,6 +324,7 @@ struct LivePart {
             case .audioMenu: Icons.waveform(g, c)
             case .resetAuto: Icons.resetArrow(g, c)
             case .clearPattern: Icons.trash(g, c)
+            case .eraser: Icons.eraser(g, c, on: model.erasing.contains(node.id))
             case .autoRec:
                 let on = model.autoRecording.contains(node.id)
                 let ring = CGRect(x: c.x - 4.5, y: c.y - 4.5, width: 9, height: 9)
@@ -658,6 +659,17 @@ struct LivePart {
             p.move(to: CGPoint(x: x, y: c.y - hh / 2)); p.addLine(to: CGPoint(x: x, y: c.y + hh / 2))
         }
         g.stroke(p, with: .color(Theme.dim), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+    }
+    /// the rolls' eraser: a tilted block, lit (filled) while it's on
+    static func eraser(_ g: LiveGC, _ c: CGPoint, on: Bool) {
+        if on { g.fill(Path(CGRect(x: c.x - 7, y: c.y - 7, width: 14, height: 14)), with: .color(Theme.text)) }
+        let ink = on ? Theme.inverse : Theme.dim
+        var p = Path()
+        p.move(to: CGPoint(x: c.x - 4, y: c.y + 1)); p.addLine(to: CGPoint(x: c.x + 1, y: c.y - 4))
+        p.addLine(to: CGPoint(x: c.x + 4, y: c.y - 1)); p.addLine(to: CGPoint(x: c.x - 1, y: c.y + 4)); p.closeSubpath()
+        p.move(to: CGPoint(x: c.x - 1.5, y: c.y - 1.5)); p.addLine(to: CGPoint(x: c.x + 1.5, y: c.y + 1.5))
+        p.move(to: CGPoint(x: c.x - 1, y: c.y + 4)); p.addLine(to: CGPoint(x: c.x + 4, y: c.y + 4))
+        g.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
     }
     static func trash(_ g: LiveGC, _ c: CGPoint) {
         var p = Path()

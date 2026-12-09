@@ -12,7 +12,7 @@ BoxGeo::BoxGeo(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw
         if (m.hasAutomation(n)) right.push_back({ resetAuto, 15 });
         right.push_back({ autoRec, 15 });
     }
-    if (AppModel::patternKinds.count(n.kind) && !n.collapsed) right.push_back({ clearPattern, 15 });
+    if (AppModel::patternKinds.count(n.kind) && !n.collapsed) { right.push_back({ clearPattern, 15 }); right.push_back({ eraser, 15 }); }
     float x = w - 4, leftmost = x;
     for (size_t k = 0; k < right.size(); ++k) {
         if (k > 0) x -= 6;
@@ -145,6 +145,7 @@ static void header(GC& g, const BoxGeo& geo, AppModel& m) {
             case BoxGeo::audioMenu: Icons::waveform(g, c); break;
             case BoxGeo::resetAuto: Icons::resetArrow(g, c); break;
             case BoxGeo::clearPattern: Icons::trash(g, c); break;
+            case BoxGeo::eraser: Icons::eraser(g, c, m.erasing.count(node.id) > 0); break;
             case BoxGeo::autoRec: {
                 bool on = m.autoRecording.count(node.id) > 0;
                 Rect ring(c.x - 4.5f, c.y - 4.5f, 9, 9);

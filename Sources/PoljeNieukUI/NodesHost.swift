@@ -30,6 +30,7 @@ struct BoxKey: Equatable {
     var hw = HardwareCounts(inputs: 0, outputs: 0)
     var transport: GraphHost.Transport = .play
     var autoRec = false
+    var erasing = false               // rolls: the eraser is on
     var look = 0                      // colours / light-dark
     var groupRect: CGRect?
     var groupName = ""
@@ -416,6 +417,7 @@ private enum Region: Equatable {
             }
             k.selected = m.selectedNodes.contains(n.id)
             k.autoRec = m.autoRecording.contains(n.id)
+            k.erasing = m.erasing.contains(n.id)
             if n.kind == "rack", let r = m.host.node(n.id) as? RackNode { k.padNames = r.padNames; k.loading = m.loadingPads[n.id] ?? [] }
             if item.key != k { item.key = k; update(item, n) }
         }
@@ -949,6 +951,7 @@ private enum Region: Equatable {
             case .collapse: m.toggleCollapsed(id)
             case .close: m.removeNode(id)
             case .clearPattern: m.clearPattern(id)
+            case .eraser: m.toggleEraser(id)
             case .resetAuto: m.clearAutomation(id)
             case .audioMenu:
                 var list = [MenuItem(title: "Load audio file…", action: { m.audioImportTarget = id })]
@@ -1421,6 +1424,14 @@ final class NodesContainer: UIView, UIGestureRecognizerDelegate, UITextViewDeleg
         canvas.beginTextEdit = { [weak self] id, isGroup in self?.startEditing(id, isGroup: isGroup) }
         canvas.endTextEdit = { [weak self] in self?.finishEditing() }
         canvas.repositionEditor = { [weak self] in self?.placeEditor() }
+        model.fileDropTarget = { [weak self] urls, p, commit in
+            guard let self else { return false }
+            guard let p else { _ = self.canvas.dropHover(nil); return false }
+            let lp = self.convert(p, from: nil)
+            guard self.bounds.contains(lp) else { _ = self.canvas.dropHover(nil); return false }
+            if commit { _ = self.canvas.dropHover(nil); return self.canvas.drop(urls, at: lp) }
+            return self.canvas.dropHover(lp, urls: urls)
+        }
         model.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.canvas.sync() } }

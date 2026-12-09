@@ -217,6 +217,7 @@ namespace Icons {
     void chevron(GC& g, Pt c, bool up);
     void waveform(GC& g, Pt c);
     void trash(GC& g, Pt c);
+    void eraser(GC& g, Pt c, bool on);   // the rolls' eraser: a tilted block, lit while it's on
     void resetArrow(GC& g, Pt c);
     void play(GC& g, Pt c, juce::Colour col);
     void pause(GC& g, Pt c, juce::Colour col);

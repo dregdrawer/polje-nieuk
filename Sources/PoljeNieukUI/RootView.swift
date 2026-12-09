@@ -85,6 +85,9 @@ public struct PoljeNieukRootView: View {
             }
         }
         .id("\(model.skin) \(model.lightScheme)")                     // rebuild the content with the new colours (audio keeps running)
+        #if os(iOS)
+        .overlay { FileDragOverlay() }                                   // a file dragged out of the browser
+        #endif
         // the colours panel lives outside the canvas, so redrawing the canvas for a new colour never
         // disturbs the colour picker you're using
         .overlay(alignment: .topTrailing) {
@@ -107,6 +110,16 @@ public struct PoljeNieukRootView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }
             _ = model.open(url)
+        }
+        .alert("Name this control", isPresented: Binding(get: { model.renamingControl != nil }, set: { if !$0 { model.renamingControl = nil } })) {
+            TextField("name", text: Binding(get: { model.renamingControl?.name ?? "" }, set: { model.renamingControl?.name = $0 }))
+            Button("OK") {
+                if let r = model.renamingControl { model.setControlName(r.id, r.index, r.name) }
+                model.renamingControl = nil
+            }
+            Button("Cancel", role: .cancel) { model.renamingControl = nil }
+        } message: {
+            Text("Empty goes back to its number.")
         }
         .alert("Save changes to “\(model.fileName ?? "Untitled")”?", isPresented: $askSave) {
             Button("Save") {

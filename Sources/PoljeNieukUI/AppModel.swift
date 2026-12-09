@@ -1265,6 +1265,11 @@ public final class AppModel: ObservableObject {
         }
     }
 
+    /// Drum rolls / piano roll: the eraser in the title bar. While it's on, a press or drag on the grid clears
+    /// every note / hit it passes over (not saved with the patch).
+    @Published private(set) var erasing: Set<UUID> = []
+    func toggleEraser(_ id: UUID) { if erasing.contains(id) { erasing.remove(id) } else { erasing.insert(id) } }
+
     /// Drum rolls / piano roll: the clear (bin) button in the title bar. Undo brings the pattern back.
     static let patternKinds: Set<String> = ["rack", "drumsynth", "drums", "roll"]
     func clearPattern(_ id: UUID) {
@@ -2072,6 +2077,24 @@ public final class AppModel: ObservableObject {
         let audio = a.snapshot()
         guard !audio.isEmpty else { audioError = "That module has no audio yet."; return }
         b.load(audio.prefix(b.bufferCapacity))
+    }
+
+    /// iPad: the canvas takes files dragged out of the browser — (files, window point or nil, drop now?) → over a box
+    /// that takes them. Set by the canvas view.
+    var fileDropTarget: ((_ urls: [URL], _ window: CGPoint?, _ commit: Bool) -> Bool)?
+
+    /// knob / slider: a control's own name (kept in the patch), nil when it has none
+    func controlName(_ n: PatchNode, _ k: Int) -> String? {
+        guard let t = Self.text(n.data["n\(k + 1)"]), !t.isEmpty else { return nil }
+        return t
+    }
+    struct ControlRename: Identifiable { let id: UUID; let index: Int; var name: String }
+    /// The control whose name is being typed (double-click its name line); RootView shows the field.
+    @Published var renamingControl: ControlRename?
+    func setControlName(_ id: UUID, _ k: Int, _ name: String) {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        setData(id, "n\(k + 1)", t.isEmpty ? [] : Self.codes(t))
+        scheduleAutosave()
     }
 
     /// mix / smix: channel k's level and pan rows carry the name of what plays into it — the instrument at the

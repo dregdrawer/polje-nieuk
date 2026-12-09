@@ -307,6 +307,7 @@ private struct FileRow: View {
     var showFolder = false
     @ObservedObject private var preview = FilePreview.shared
     @State private var hover = false
+    @State private var sideways: Bool?          // iPad: this touch drags the file (sideways) or scrolls the list
 
     var body: some View {
         let playing = preview.playing == url
@@ -334,10 +335,55 @@ private struct FileRow: View {
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { model.loadIntoSelection(url) }
+        #if os(iOS)
+        // iPad: the drag starts as soon as the finger moves sideways (toward the canvas) — the system's drag
+        // wants a long press first, which a quick swipe in a scrolling list kept missing; up / down still scrolls
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                .onChanged { v in
+                    if sideways == nil { sideways = abs(v.translation.width) > abs(v.translation.height) }
+                    guard sideways == true else { return }
+                    FileDragState.shared.drag = .init(url: url, at: v.location)
+                    _ = model.fileDropTarget?([url], v.location, false)
+                }
+                .onEnded { v in
+                    defer { sideways = nil; FileDragState.shared.drag = nil }
+                    guard sideways == true else { return }
+                    _ = model.fileDropTarget?([url], v.location, true)
+                }
+        )
+        #else
         .draggable(url) {
             Label(url.lastPathComponent, systemImage: "waveform").font(Theme.mono).padding(6)
                 .background(Theme.box).foregroundStyle(Theme.text)
         }
+        #endif
         .help("Drag onto a looper / sampler / stretch, or click to load into the selected one. ▶ previews.")
+    }
+}
+
+/// iPad: a file being dragged out of the browser (its name follows the finger). Kept apart from the model so a
+/// drag doesn't redraw the patch on every move.
+final class FileDragState: ObservableObject {
+    @MainActor static let shared = FileDragState()
+    struct Drag: Equatable { var url: URL; var at: CGPoint }
+    @Published var drag: Drag?
+}
+
+/// The dragged file's name under the finger (window coordinates).
+struct FileDragOverlay: View {
+    @ObservedObject var state = FileDragState.shared
+    var body: some View {
+        GeometryReader { g in
+            if let d = state.drag {
+                let o = g.frame(in: .global).origin
+                Label(d.url.lastPathComponent, systemImage: "waveform").font(Theme.mono).padding(6)
+                    .background(Theme.box).foregroundStyle(Theme.text)
+                    .overlay(Rectangle().stroke(Theme.border, lineWidth: 1))
+                    .fixedSize()
+                    .position(x: d.at.x - o.x + 60, y: d.at.y - o.y - 24)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
