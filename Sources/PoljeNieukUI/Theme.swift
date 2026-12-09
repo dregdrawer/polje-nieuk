@@ -571,7 +571,8 @@ enum BoxLayout {
 
     static func portRows(_ node: PatchNode, _ spec: ModuleSpec, _ hw: HardwareCounts) -> Int {
         let p = ports(node, spec, hw)
-        if hasLaneOutlets(node.kind) { return max(p.ins.count, 2) }      // the pad / voice outlets sit beside the drum roll's rows
+        if hasLaneOutlets(node.kind) { return max(p.ins.count, 2) }
+        if fiveBraidsCompact(node) { return 2 }              // pitch / trig, L / R: the voices' own sit beside the faders      // the pad / voice outlets sit beside the drum roll's rows
         if node.kind == "arrange" { return 3 }
         if node.kind == "tape" { return 0 }                  // its ports sit down the deck's sides
         if node.kind == "slider" || node.kind == "knob" { return p.outs.count + 1 }   // the controls' outlets, then multi                            // mix L / R, multi; the tracks' ports sit by their lanes
@@ -606,6 +607,13 @@ enum BoxLayout {
             + (rows > 0 ? CGFloat(rows) * row + 4 : 0) + 4
     }
 
+    /// five braids, narrow (no side panel): the voices' own ins and outs sit beside the faders, in the display's
+    /// gutters, instead of five more port rows
+    static func fiveBraidsCompact(_ node: PatchNode) -> Bool { node.kind == "fivebraids" && !node.collapsed && width(node) - 20 < 520 }
+    static let fiveBraidsGutter: CGFloat = 14
+    /// voice k's port, from the display's top: level with the faders
+    static func fiveBraidsPortY(_ k: Int) -> CGFloat { 22 + 28 + 4 + CGFloat(k) * portRow + portRow / 2 }
+
     /// tape: port i's height down the deck (from the display's top), inlets on the left, outlets on the right.
     static func tapePortY(_ i: Int) -> CGFloat { 14 + CGFloat(i) * 18 }
 
@@ -613,6 +621,7 @@ enum BoxLayout {
         var y = header + 3 + CGFloat(i) * portRow + portRow / 2
         if node.kind == "tape" && !node.collapsed { y = header + tapePortY(i) }
         if node.kind == "arrange" && !node.collapsed { y = arrangePortY(node, spec, hw, lane: i / 2, second: i % 2 == 1) }
+        if fiveBraidsCompact(node) && i >= 2 { y = header + portsHeight(node, spec, hw) + fiveBraidsPortY(i - 2) }
         if node.collapsed {
             y = collapsedLeft(node, spec).firstIndex(of: i).map(collapsedY) ?? header / 2
         }
@@ -631,6 +640,7 @@ enum BoxLayout {
         if (node.kind == "slider" || node.kind == "knob") && !node.collapsed && i == ControlsLayout.multiOutlet {
             y = header + 3 + CGFloat(ports(node, spec, hw).outs.count) * portRow + portRow / 2
         }
+        if fiveBraidsCompact(node) && i >= 2 { y = header + portsHeight(node, spec, hw) + fiveBraidsPortY(i - 2) }
         if node.kind == "arrange" && !node.collapsed && i >= 3 { y = arrangePortY(node, spec, hw, lane: (i - 3) / 2, second: (i - 3) % 2 == 1) }
         if node.collapsed {
             y = collapsedRight(node, spec).firstIndex(of: i).map(collapsedY) ?? header / 2

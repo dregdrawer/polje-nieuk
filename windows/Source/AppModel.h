@@ -154,6 +154,8 @@ public:
     void setParam(const juce::String& id, int index, float value, bool linked = true);
     float value(const PatchNode& n, int index, const ModuleSpec& s) const;
     void fire(const juce::String& id, int index) { if (auto* n = node(id)) n->base[size_t(index)] = 1; }
+    /// A box's trigger clicked. five braids: its voices' switches (off / on; on again plays the voice).
+    void pressTrigger(const juce::String& id, int index);
     bool isModulated(const juce::String& id, int param) const;
     bool isPortConnected(const juce::String& id, int port, bool output) const;
     void setText(const juce::String& id, const juce::String& text);
@@ -222,7 +224,19 @@ public:
     void newPatch();
     void load(const Patch& p);
     bool openFile(const juce::File& f);
-    bool saveFile(const juce::File& f);
+    bool saveFile(const juce::File& f);           // Save As: that file becomes the patch's own
+    /// file → Save: writes over the patch's own file; false when it has none (then it's Save As)
+    bool save();
+    /// file → New: a fresh, untitled patch
+    void startUntitled(const Patch& p);
+    Patch newPatchContents();
+    bool hasUnsavedChanges() const { return !savedJSON || patch.toJSON() != *savedJSON; }
+    /// the patch's own file's name; empty while untitled
+    juce::String fileName() const { return patchFile == juce::File() ? juce::String() : patchFile.getFileNameWithoutExtension(); }
+    juce::File patchFile;
+    std::optional<juce::String> savedJSON;      // the patch as last opened / saved (none: never saved)
+    void setFile(const juce::File& f);
+    void markSaved();
     void setAsDefault();
     void resetDefault();
     void scheduleAutosave();

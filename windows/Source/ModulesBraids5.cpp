@@ -84,6 +84,7 @@ struct Voice {
     bool pluck = false;
     EdgeDetector trigEdge;
     int count = 0;
+    float on = 1, onTarget = 1;      // switched off / on: faded over a few ms
     float targetHz = 110, timbre = 0.5f, colour = 0.5f, level = 0.8f;
     float gl = 0.7f, gr = 0.7f, attack = 0.001f, decay = 1; bool drone = true;
     float envAmt = 0, bits = 16; int rate = 1;
@@ -235,7 +236,8 @@ struct FiveBraidsNode::Impl {
         if (s.bits < 15.99f) { float q = std::exp2(s.bits); o = std::round(o * q) / q; }
         if (s.rate > 1) { if (++s.hold >= s.rate) { s.hold = 0; s.rh = o; } o = s.rh; }
         float vca = algo == 12 ? (s.stage != 0 ? 1 : std::max(e, 0.0f)) : e;
-        return o * vca * s.level * s.level;
+        s.on += (s.onTarget - s.on) * 0.003f;
+        return o * vca * s.level * s.level * s.on;
     }
 };
 
@@ -264,6 +266,7 @@ void FiveBraidsNode::process(int frames, const float* const* in, uint64_t con, P
         float n;
         if (hasPitch && np > 1) n = 60 + cvSemitones(voice(in[0], k % np)[frames - 1]);
         else n = L::note(k, params[size_t(b)], root, scale, chord, croot, coct, hasPitch ? cvSemitones(in[0][frames - 1]) : 0);
+        if (isConnected(con, 2 + k)) n += cvSemitones(in[2 + k][frames - 1]);     // the voice's own pitch inlet
         n += params[size_t(b + 1)];
         readouts[size_t(k)] = n;
         s.targetHz = 440 * std::exp2((n - 69) / 12);
@@ -277,20 +280,28 @@ void FiveBraidsNode::process(int frames, const float* const* in, uint64_t con, P
         s.bits = params[size_t(b + 9)];
         s.rate = std::max(int(std::round(params[size_t(b + 10)])), 1);
         if (consumeTrigger(L::trigIndex(k))) s.trig();
+        s.onTarget = params[size_t(L::onIndex(k))] > 0.5f ? 1.0f : 0.0f;
     }
     float* oL = out(0); float* oR = out(1);
     const float* trigIn = in[1];
+    uint64_t own = patchedOutputs >> 2;
     for (int i = 0; i < frames; ++i) {
         if (hasTrig && m.v[0].trigEdge.rising(trigIn[i])) for (auto& s : m.v) s.trig();
         m.m += (master - m.m) * 0.001f;
         float l = 0, r = 0;
-        for (auto& s : m.v) { float o = m.tick(s); l += o * s.gl; r += o * s.gr; }
         float g = m.m * m.m * 0.45f;
+        for (int k = 0; k < L::voices; ++k) {
+            auto& s = m.v[size_t(k)];
+            float o = m.tick(s);
+            // a voice whose own outlet is patched plays there (mono, before its pan) instead of in the mix
+            if (own & (uint64_t(1) << k)) { out(2 + k)[i] = std::tanh(o * g * 1.4f); continue; }
+            l += o * s.gl; r += o * s.gr;
+        }
         oL[i] = std::tanh(l * g); oR[i] = std::tanh(r * g);
     }
     for (int k = 0; k < L::voices; ++k) {
         auto& s = m.v[size_t(k)];
-        readouts[size_t(5 + k)] = (m.algo == 12 && s.stage != 0 ? 1 : s.env) * s.level;
+        readouts[size_t(5 + k)] = (m.algo == 12 && s.stage != 0 ? 1 : s.env) * s.level * s.onTarget;
         readouts[size_t(10 + k)] = float(s.count % 1000000);
     }
 }

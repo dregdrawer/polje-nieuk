@@ -7696,13 +7696,23 @@
       "category" : "Instruments",
       "inputs" : [
         "pitch",
-        "trig"
+        "trig",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
       ],
       "kind" : "fivebraids",
       "name" : "five braids",
       "outputs" : [
         "L",
-        "R"
+        "R",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
       ],
       "outputsAreCV" : false,
       "params" : [
@@ -8525,6 +8535,56 @@
           "max" : 1,
           "min" : 0,
           "name" : "5",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "o1",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "1 on",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "o2",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "2 on",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "o3",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "3 on",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "o4",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "4 on",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 1,
+          "key" : "o5",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "5 on",
           "unit" : ""
         }
       ],

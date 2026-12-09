@@ -1711,6 +1711,9 @@ public final class AppModel: ObservableObject {
     /// file → New…: a fresh, untitled patch.
     func startUntitled(_ p: Patch) {
         load(p)
+        // back to where a new patch's boxes are: zoom 1, the top-left corner (as view → Reset view)
+        viewScale = 1
+        viewOffset = CGSize(width: 30, height: 30)
         setFile(nil)
         markSaved()
     }

@@ -58,7 +58,7 @@ std::vector<std::pair<int, Rect>> BoxGeo::mixButtons() const {
 }
 
 std::vector<std::pair<int, Rect>> BoxGeo::triggers() const {
-    if (node->collapsed) return {};
+    if (node->collapsed || !BoxLayout::hasTriggerRow(*spec)) return {};
     std::vector<int> t;
     for (int i = 0; i < int(spec->params.size()); ++i) if (spec->params[size_t(i)].isTrigger()) t.push_back(i);
     if (t.empty()) return {};

@@ -41,7 +41,9 @@ final class FiveBraidsDisplay: NativeDisplay {
     /// Height a grid of n buttons in so many columns takes, its label and the gap after it included.
     private static func gridH(_ n: Int, cols: Int) -> CGFloat { 14 + CGFloat((n + cols - 1) / cols) * cellH + 10 }
 
-    private func geo(_ r: CGRect) -> Geo {
+    private func geo(_ r0: CGRect) -> Geo {
+        // narrow: a gutter down each side for the voices' own ports and their numbers
+        let r = r0.width < 520 ? r0.insetBy(dx: BoxLayout.fiveBraidsGutter, dy: 0) : r0
         var g = Geo(main: r)
         var sideBySide = false
         // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
@@ -194,8 +196,17 @@ final class FiveBraidsDisplay: NativeDisplay {
     private func draw(_ g: LiveGC, _ size: CGSize) {
         let r = CGRect(origin: .zero, size: size), ge = geo(r)
         // what's playing: the chord the five voices make
-        let pw = textWidth("playing", size: 9)
-        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: 0, y: Self.headH / 2 - 3), anchor: .leading)
+        let x0 = ge.main.minX
+        if r.width < 520 {
+            // the voices' own inlets (left) and outlets (right), beside the faders: just their numbers
+            for k in 0..<L.voices {
+                let y = BoxLayout.fiveBraidsPortY(k)
+                g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: 0, y: y), anchor: .leading)
+                g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: r.maxX, y: y), anchor: .trailing)
+            }
+        }
+        let pw = x0 + textWidth("playing", size: 9)
+        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: x0, y: Self.headH / 2 - 3), anchor: .leading)
         g.draw(LiveText(Self.chordName(notes()), size: 13, color: Theme.text, bold: true),
                at: CGPoint(x: pw + 8, y: Self.headH / 2 - 3), anchor: .leading)
         let sel = selected, w = which
@@ -267,6 +278,8 @@ final class FiveBraidsDisplay: NativeDisplay {
         for k in keyRects(kb) {
             let lit = playing.contains(k.n)
             let fill = k.black ? (lit ? Theme.keyBlackLit : Theme.keyBlack) : (lit ? Theme.keyWhiteLit : Theme.keyWhite)
+            // a black key covers what's under it first (its colour is see-through in the terminal skins)
+            if k.black { g.fill(Path(k.r), with: .color(Theme.keyWhite)) }
             g.fill(Path(k.r), with: .color(fill))
             if !k.black { g.pixelFrame(k.r, pixels: 1, with: .color(Theme.keyGap)) }
             if k.n == root && !lit {

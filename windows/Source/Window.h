@@ -14,7 +14,7 @@ public:
     void mouseUp(const juce::MouseEvent&) override;
     void mouseMove(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
-    std::function<void()> onNew, onOpen, onSave, onColours;
+    std::function<void()> onNew, onOpen, onSave, onSaveAs, onColours;
 private:
     struct Item { juce::String id; juce::Rectangle<float> r; std::function<void(Pt)> action; juce::String tip; };
     void timerCallback() override;
@@ -84,6 +84,7 @@ public:
     AppModel model;
 private:
     void modelChanged();
+    void saveAs(std::function<void()> next);
     void showColours();
     Canvas canvas { model };
     TopBar bar { model };

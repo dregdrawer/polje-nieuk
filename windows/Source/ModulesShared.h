@@ -298,6 +298,8 @@ namespace FiveBraidsLayout {
     constexpr int voices = 5, perVoice = 11, globals = 10;
     inline int base(int v) { return globals + v * perVoice; }
     inline int trigIndex(int v) { return globals + voices * perVoice + v; }
+    /// each voice on / off (its switch), stored after the triggers
+    inline int onIndex(int v) { return globals + voices * perVoice + voices + v; }
     extern const std::vector<std::string> algos, voiceParams, notes, scaleNames;
     struct Chord { std::string name; std::vector<int> iv; };
     extern const std::vector<Chord> chords;

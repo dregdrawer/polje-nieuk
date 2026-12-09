@@ -499,7 +499,7 @@ float readoutHeight(const std::string& k) {
     if (k == "clock") return 40;
     if (k == "scope") return 160;
     if (k == "wave") return 170;
-    if (k == "fivebraids") return 170;       // chord name, five faders, their buttons
+    if (k == "fivebraids") return 22 + 28 + 90 + 16 + 26 + 4;   // chord name, the voice numbers, faders, switches
     if (k == "chord") return 58;
     return hasReadout(k) ? readout : 0;
 }
@@ -540,7 +540,8 @@ Ports ports(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) {
     return { strs(s.inputs, 99), strs(s.outputs, 99) };
 }
 
-bool hasTriggerRow(const ModuleSpec& s) { for (auto& p : s.params) if (p.isTrigger()) return true; return false; }
+// five braids: its voices' triggers / switches live in the display, under each voice
+bool hasTriggerRow(const ModuleSpec& s) { if (s.kind == "fivebraids") return false; for (auto& p : s.params) if (p.isTrigger()) return true; return false; }
 
 std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
     std::vector<int> all;
@@ -620,9 +621,13 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
     return r;
 }
 
+bool fiveBraidsCompact(const PatchNode& n) { return n.kind == "fivebraids" && !n.collapsed && width(n) - 20 < 520; }
+float fiveBraidsPortY(int k) { return 22 + 28 + 4 + float(k) * portRow + portRow / 2; }
+
 int portRows(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) {
     auto p = ports(n, s, hw);
     if (hasLaneOutlets(n.kind)) return std::max(int(p.ins.size()), 2);     // the pad / voice outlets sit beside the drum roll's rows
+    if (fiveBraidsCompact(n)) return 2;                                      // pitch / trig, L / R: the voices' own sit beside the faders
     if (n.kind == "arrange") return 3;                                       // mix L / R, multi; the tracks' ports sit by their lanes
     if (n.kind == "tape") return 0;                                          // its ports sit down the deck's sides
     if (n.kind == "slider" || n.kind == "knob") return int(p.outs.size()) + 1; // the controls' outlets, then multi
@@ -656,6 +661,7 @@ Pt inlet(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int 
     float y = header + 3 + float(i) * portRow + portRow / 2;
     if (n.kind == "arrange" && !n.collapsed) y = arrangePortY(n, s, hw, i / 2, i % 2 == 1);
     if (n.kind == "tape" && !n.collapsed) y = header + tapePortY(i);
+    if (fiveBraidsCompact(n) && i >= 2) y = header + portsHeight(n, s, hw) + fiveBraidsPortY(i - 2);
     if (n.collapsed) {
         auto l = collapsedLeft(n, s);
         auto it = std::find(l.begin(), l.end(), i);
@@ -669,6 +675,7 @@ Pt outlet(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int
     if (!n.collapsed) { int pi = outletParam(n.kind, i); if (pi >= 0) if (auto ry = paramRowY(n, s, hw, pi)) y = *ry; }
     if (!n.collapsed && hasLaneOutlets(n.kind) && i >= 2)    // rack: pad k's outlet is level with its row in the drum roll
         y = header + portsHeight(n, s, hw) + 4 + (float(i - 2) + 0.5f) * padLaneHeight(n);
+    if (fiveBraidsCompact(n) && i >= 2) y = header + portsHeight(n, s, hw) + fiveBraidsPortY(i - 2);
     if (!n.collapsed && n.kind == "arrange" && i >= 3) y = arrangePortY(n, s, hw, (i - 3) / 2, (i - 3) % 2 == 1);
     if (!n.collapsed && (n.kind == "slider" || n.kind == "knob") && i == 8) y = header + 3 + float(ports(n, s, hw).outs.size()) * portRow + portRow / 2;
     if (n.collapsed) {

@@ -1,5 +1,6 @@
 #include "AppModel.h"
 #include "ModulesFM.h"
+#include "ModulesShared.h"
 #include "Displays.h"
 #if JUCE_WINDOWS
  #include <windows.h>
@@ -368,6 +369,9 @@ AppModel::AppModel() {
     followClockInputs();
     host.load(patch);
     restoreBuffers();
+    // the patch's own file (file → Save), and whether the autosave had unsaved changes in it
+    if (auto path = settings().getValue("patchFile"); path.isNotEmpty()) patchFile = juce::File(path);
+    if (!settings().getBoolValue("patchUnsaved", false)) savedJSON = patch.toJSON();
     devices.addAudioCallback(this);
     startTimerHz(120);
 }
@@ -500,7 +504,13 @@ void AppModel::timerCallback() {
     if (autosaveAt > 0 && t >= autosaveAt) {
         autosaveAt = 0;
         auto snapshot = withPluginStates(patch);
-        background.addJob([snapshot] { PatchStore::saveAutosave(snapshot); });
+        auto plain = patch;
+        auto saved = savedJSON;
+        background.addJob([snapshot, plain, saved] {
+            PatchStore::saveAutosave(snapshot);
+            bool unsaved = !saved || plain.toJSON() != *saved;
+            juce::MessageManager::callAsync([unsaved] { settings().setValue("patchUnsaved", unsaved); });
+        });
     }
     if (viewSaveAt > 0 && t >= viewSaveAt) { viewSaveAt = 0; saveView(); }
     if (analyzeAt > 0 && t >= analyzeAt) { analyzeAt = 0; samplerAnalyze(node(analyzeID)); changed(); }
@@ -932,6 +942,22 @@ void AppModel::toggleCollapsed(const juce::String& id) {
 // ---------------------------------------------------------------- parameters
 
 float AppModel::value(const PatchNode& n, int i, const ModuleSpec& s) const { return paramOr(n, s.params[size_t(i)].key, s.params[size_t(i)].def); }
+
+void AppModel::pressTrigger(const juce::String& id, int index) {
+    int i = this->index(id);
+    if (i >= 0 && patch.nodes[size_t(i)].kind == "fivebraids") {
+        auto* spec = Registry::spec("fivebraids");
+        int k = index - FiveBraidsLayout::trigIndex(0), oi = FiveBraidsLayout::onIndex(k);
+        if (spec && k >= 0 && k < FiveBraidsLayout::voices && oi < int(spec->params.size())) {
+            bool on = value(patch.nodes[size_t(i)], oi, *spec) > 0.5f;
+            setParam(id, oi, on ? 0.0f : 1.0f);
+            if (!on) fire(id, index);
+            scheduleAutosave();
+            return;
+        }
+    }
+    fire(id, index);
+}
 
 void AppModel::setParam(const juce::String& id, int idx, float v, bool linked) {
     int i = index(id);
@@ -1385,9 +1411,11 @@ std::vector<juce::String> AppModel::audioFileNames(const juce::String& id) const
     return r;
 }
 
-void AppModel::newPatch() {
+void AppModel::newPatch() { load(newPatchContents()); }
+
+Patch AppModel::newPatchContents() {
     auto saved = PatchStore::loadUserDefault();
-    if (!saved) { load(PatchStore::builtIn()); return; }
+    if (!saved) return PatchStore::builtIn();
     auto [p, map] = saved->withFreshIDs();
     auto src = PatchStore::defaultAudioFolder(), dst = samplesFolder();
     for (auto& [o, nw] : map)
@@ -1397,7 +1425,7 @@ void AppModel::newPatch() {
             auto to = dst.getChildFile(name.replace(o, nw));
             to.deleteFile(); from.copyFileTo(to);
         }
-    load(p);
+    return p;
 }
 
 void AppModel::setAsDefault() {
@@ -1432,10 +1460,32 @@ bool AppModel::openFile(const juce::File& f) {
     auto p = Patch::fromJSON(f.loadFileAsString());
     if (!p) { audioError = "Couldn't read that patch file."; changed(); return false; }
     load(p->migrated());
+    setFile(f); markSaved();
     return true;
 }
 
-bool AppModel::saveFile(const juce::File& f) { return f.replaceWithText(withPluginStates(patch).toJSON()); }
+bool AppModel::saveFile(const juce::File& f) {
+    patch = withPluginStates(patch);         // the plugins' states go into the file (and count as saved)
+    if (!f.replaceWithText(patch.toJSON())) return false;
+    setFile(f); markSaved();
+    return true;
+}
+
+bool AppModel::save() { return patchFile != juce::File() && saveFile(patchFile); }
+
+void AppModel::startUntitled(const Patch& p) {
+    load(p);
+    setView({ 30, 30 }, 1);          // back to where a new patch's boxes are (as view → Reset view)
+    setFile({}); markSaved();
+}
+
+void AppModel::setFile(const juce::File& f) {
+    patchFile = f;
+    settings().setValue("patchFile", f == juce::File() ? juce::String() : f.getFullPathName());
+    changed();
+}
+
+void AppModel::markSaved() { savedJSON = patch.toJSON(); settings().setValue("patchUnsaved", false); }
 
 void AppModel::scheduleAutosave() { autosaveAt = now() + 1; }
 

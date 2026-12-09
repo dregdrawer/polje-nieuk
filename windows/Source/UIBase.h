@@ -177,7 +177,11 @@ namespace BoxLayout {
     bool arrangeLaneVisible(const PatchNode& n, int lane);
     float arrangeLaneHeight(const PatchNode& n);
     float arrangePortY(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw, int lane, bool second);
-    bool hasLaneOutlets(const std::string& kind);   // samplerack / drumsynth: L, R, then one outlet per drum-roll row   // rack / drumsynth: one drum-roll row (grows with the box)
+    bool hasLaneOutlets(const std::string& kind);
+    /// five braids, narrow (no side panel): the voices' own ins and outs sit beside the faders, in the display's gutters
+    bool fiveBraidsCompact(const PatchNode& n);
+    constexpr float fiveBraidsGutter = 14;
+    float fiveBraidsPortY(int k);            // voice k's port, from the display's top: level with the faders   // samplerack / drumsynth: L, R, then one outlet per drum-roll row   // rack / drumsynth: one drum-roll row (grows with the box)
     float readoutHeight(const std::string& kind);
     std::pair<bool, bool> resizable(const std::string& kind);
     bool hasReadout(const std::string& kind);

@@ -192,7 +192,7 @@ std::vector<LivePart> Canvas::partsFor(Item& it) {
     }
     std::vector<int> outs;
     if (n.collapsed) outs = BoxLayout::collapsedRight(n, *spec);
-    else { auto p = BoxLayout::ports(n, *spec, geo.hw); for (int k = 0; k < int(p.outs.size()); ++k) if (!(BoxLayout::hasLaneOutlets(n.kind) || n.kind == "arrange") || k < 2) outs.push_back(k); }   // rack pads light up themselves
+    else { auto p = BoxLayout::ports(n, *spec, geo.hw); for (int k = 0; k < int(p.outs.size()); ++k) if (!(BoxLayout::hasLaneOutlets(n.kind) || n.kind == "arrange" || BoxLayout::fiveBraidsCompact(n)) || k < 2) outs.push_back(k); }   // rack pads light up themselves
     if (model.isRunning && !outs.empty() && n.kind != "in") {
         std::vector<float> ys; std::vector<juce::String> names; std::vector<bool> gate;
         for (int k : outs) {

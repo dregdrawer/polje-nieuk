@@ -372,7 +372,9 @@ void TopBar::fileMenu(Pt at) {
     juce::PopupMenu m;
     m.addItem(u8("New\xe2\x80\xa6"), [this] { if (onNew) onNew(); });
     m.addItem(u8("Open\xe2\x80\xa6"), [this] { if (onOpen) onOpen(); });
-    m.addItem(u8("Save As\xe2\x80\xa6"), [this] { if (onSave) onSave(); });
+    auto name = model.fileName();
+    m.addItem(name.isEmpty() ? juce::String("Save") : u8("Save \xe2\x80\x9c") + name + u8("\xe2\x80\x9d"), [this] { if (onSave) onSave(); });
+    m.addItem(u8("Save As\xe2\x80\xa6"), [this] { if (onSaveAs) onSaveAs(); });
     m.addSeparator();
     m.addItem("Set as default", [this] { model.setAsDefault(); });
     m.addItem("Reset default", model.hasUserDefault, false, [this] { model.resetDefault(); });
@@ -860,33 +862,55 @@ MainComponent::MainComponent() {
     lastLight = model.lightScheme;
     model.listeners.push_back([this] { modelChanged(); });
     bar.onColours = [this] { showColours(); };
-    bar.onNew = [this] {
-        juce::AlertWindow::showAsync(juce::MessageBoxOptions().withTitle("Clear the canvas?")
-                                         .withButton(model.hasUserDefault ? "New patch (your default)" : "New patch")
-                                         .withButton("Empty canvas")
-                                         .withButton(model.hasUserDefault ? "Built-in starter" : "Cancel")
-                                         .withButton(model.hasUserDefault ? "Cancel" : ""),
-                                     [this](int r) {
-            if (r == 1) model.newPatch();
-            else if (r == 2) model.load(Patch());
-            else if (r == 3 && model.hasUserDefault) model.load(PatchStore::builtIn());
+    // New / Open: unsaved changes first (Save / Don't Save / Cancel)
+    auto guarded = [this](std::function<void()> next) {
+        if (!model.hasUnsavedChanges()) { next(); return; }
+        auto name = model.fileName().isEmpty() ? juce::String("Untitled") : model.fileName();
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions().withTitle(u8("Save changes to \xe2\x80\x9c") + name + u8("\xe2\x80\x9d?"))
+                                         .withMessage("Your changes will be lost if you don't save them.")
+                                         .withButton("Save").withButton("Don't Save").withButton("Cancel"),
+                                     [this, next](int r) {
+            if (r == 1) { if (model.save()) next(); else saveAs(next); }
+            else if (r == 2) next();
         });
     };
-    bar.onOpen = [this] {
-        chooser = std::make_unique<juce::FileChooser>("Open a patch", juce::File(), "*.json");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
-            if (c.getResult().existsAsFile()) model.openFile(c.getResult());
+    bar.onNew = [this, guarded] {
+        guarded([this] {
+            juce::AlertWindow::showAsync(juce::MessageBoxOptions().withTitle("Clear the canvas?")
+                                             .withButton(model.hasUserDefault ? "New patch (your default)" : "New patch")
+                                             .withButton("Empty canvas")
+                                             .withButton(model.hasUserDefault ? "Built-in starter" : "Cancel")
+                                             .withButton(model.hasUserDefault ? "Cancel" : ""),
+                                         [this](int r) {
+                if (r == 1) model.startUntitled(model.newPatchContents());
+                else if (r == 2) model.startUntitled(Patch());
+                else if (r == 3 && model.hasUserDefault) model.startUntitled(PatchStore::builtIn());
+            });
         });
     };
-    bar.onSave = [this] {
-        chooser = std::make_unique<juce::FileChooser>("Save the patch", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("My Patch.json"), "*.json");
-        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& c) {
-            auto f = c.getResult();
-            if (f != juce::File()) model.saveFile(f.withFileExtension("json"));
+    bar.onOpen = [this, guarded] {
+        guarded([this] {
+            chooser = std::make_unique<juce::FileChooser>("Open a patch", juce::File(), "*.json");
+            chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+                if (c.getResult().existsAsFile()) model.openFile(c.getResult());
+            });
         });
     };
+    bar.onSave = [this] { if (!model.save()) saveAs({}); };
+    bar.onSaveAs = [this] { saveAs({}); };
     setSize(1280, 800);
     juce::MessageManager::callAsync([this] { model.startAudio(); });
+}
+
+/// Save As; then `next` (New / Open waiting on it), only once it's saved.
+void MainComponent::saveAs(std::function<void()> next) {
+    auto start = model.patchFile != juce::File() ? model.patchFile
+               : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("My Patch.json");
+    chooser = std::make_unique<juce::FileChooser>("Save the patch", start, "*.json");
+    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting, [this, next](const juce::FileChooser& c) {
+        auto f = c.getResult();
+        if (f != juce::File() && model.saveFile(f.withFileExtension("json")) && next) next();
+    });
 }
 
 MainComponent::~MainComponent() { juce::LookAndFeel::setDefaultLookAndFeel(nullptr); setLookAndFeel(nullptr); }
@@ -955,7 +979,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& k) {
     if (m.isCommandDown() && k.getKeyCode() == 'Z') { m.isShiftDown() ? model.redo() : model.undo(); return true; }
     if (m.isCommandDown() && k.getKeyCode() == 'Y') { model.redo(); return true; }
     if (m.isCommandDown() && k.getKeyCode() == 'D') { model.duplicateSelection(); return true; }
-    if (m.isCommandDown() && k.getKeyCode() == 'S') { bar.onSave(); return true; }
+    if (m.isCommandDown() && k.getKeyCode() == 'S') { m.isShiftDown() ? bar.onSaveAs() : bar.onSave(); return true; }
     if (m.isCommandDown() && k.getKeyCode() == 'O') { bar.onOpen(); return true; }
     return false;
 }
