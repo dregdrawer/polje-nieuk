@@ -17,11 +17,13 @@ final class FiveBraidsDisplay: NativeDisplay {
     private static let minBar: CGFloat = 90
     private static let cellH: CGFloat = 18                    // side panel buttons
     private static let keysH: CGFloat = 56
+    private static let editH: CGFloat = 8 + 18               // gap, the edit selected / all switch (the box's foot)
 
     /// what the faders control (a per-voice setting: 0 freq … 10 rate)
     private var which: Int { min(max(Int((node.params["faders"] ?? 0).rounded()), 0), L.perVoice - 1) }
     private var selected: Int { min(max(Int((node.params["sel"] ?? 0).rounded()), 0), L.voices - 1) }
     private func isOn(_ k: Int) -> Bool { (node.params["o\(k + 1)"] ?? 1) > 0.5 }
+    private var editsAll: Bool { (node.params["all"] ?? 0) > 0.5 }
 
     // MARK: layout
 
@@ -36,6 +38,8 @@ final class FiveBraidsDisplay: NativeDisplay {
         var side: CGRect?
         var algos: [CGRect] = [], chords: [CGRect] = [], keys: CGRect?
         var algoLabel: CGPoint?, chordLabel: CGPoint?
+        /// across the foot: what a change to one voice moves — that voice / all five
+        var editLabel: CGPoint = .zero, editOne: CGRect = .zero, editAll: CGRect = .zero
     }
 
     /// Height a grid of n buttons in so many columns takes, its label and the gap after it included.
@@ -43,8 +47,14 @@ final class FiveBraidsDisplay: NativeDisplay {
 
     private func geo(_ r0: CGRect) -> Geo {
         // a gutter down each side for the voices' own ports and their numbers
-        let r = r0.insetBy(dx: BoxLayout.fiveBraidsGutter, dy: 0)
+        let full = r0.insetBy(dx: BoxLayout.fiveBraidsGutter, dy: 0)
+        let r = CGRect(x: full.minX, y: full.minY, width: full.width, height: full.height - Self.editH)
         var g = Geo(main: r)
+        let ey = full.maxY - 18, lw = textWidth("edit", size: 9) + 8
+        let bw = min((full.width - lw - 4) / 2, 140)
+        g.editLabel = CGPoint(x: full.minX, y: ey + 9)
+        g.editOne = CGRect(x: full.minX + lw, y: ey, width: bw, height: 18)
+        g.editAll = CGRect(x: g.editOne.maxX + 4, y: ey, width: bw, height: 18)
         var sideBySide = false
         // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
         if r.width >= 520 {
@@ -145,7 +155,10 @@ final class FiveBraidsDisplay: NativeDisplay {
             guard let self else { return 0 }
             var h = LiveSig.patch(self.node)
             if let d = m.node(nid) {
-                for k in 0..<L.voices { LiveSig.mix(&h, Int(d.readouts[k].rounded())) }
+                for k in 0..<L.voices {
+                    LiveSig.mix(&h, Int(d.readouts[k].rounded()))
+                    LiveSig.mix(&h, LiveSig.q(d.readouts[15 + k] / 48, 200))
+                }
                 for i in 0..<self.spec.params.count { LiveSig.mix(&h, LiveSig.q(self.spec.params[i].normalized(d.params[i]), 200)) }
             }
             LiveSig.mix(&h, self.grabbedKey)
@@ -156,6 +169,13 @@ final class FiveBraidsDisplay: NativeDisplay {
     private func value(_ i: Int) -> Float { node.params[spec.params[i].key] ?? spec.params[i].def }
     /// What's playing now: automation, CV and the lanes included (the buttons and bars show this; a drag starts from `value`).
     private func shown(_ i: Int) -> Float { dsp.map { $0.params[i] } ?? value(i) }
+    /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).
+    private func barValue(_ k: Int, _ s: Int) -> Float {
+        let i = L.base(k) + s, v = shown(i)
+        guard s == 0, let d = dsp else { return v }
+        let p = spec.params[i]
+        return min(max(v + d.readouts[15 + k], p.min), p.max)
+    }
 
     /// A vertical bar, exactly the rows' bar stood on end: a pale track, the value in soft grey.
     private func vBar(_ g: LiveGC, _ b: CGRect, _ f: CGFloat, held: Bool) {
@@ -215,7 +235,7 @@ final class FiveBraidsDisplay: NativeDisplay {
             button(g, ge.ons[k], isOn(k) ? "on" : "off", on: isOn(k))
             g.dimmed(isOn(k) ? 1 : 0.35) { g in
                 let i = L.base(k) + w
-                vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(shown(i))), held: grabbed == .main(k))
+                vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(barValue(k, w))), held: grabbed == .main(k))
                 g.draw(LiveText(fitText(label(k, w), size: 9, width: ge.vals[k].width), size: 9, color: Theme.text),
                        at: CGPoint(x: ge.vals[k].midX, y: ge.vals[k].midY + 1), anchor: .center)
                 // taller: the voice's volume
@@ -236,7 +256,7 @@ final class FiveBraidsDisplay: NativeDisplay {
                                at: CGPoint(x: q.minX, y: q.minY + 5), anchor: .leading)
                         g.draw(LiveText(val, size: 8, color: on ? Theme.text : Theme.dim), at: CGPoint(x: q.maxX, y: q.minY + 5), anchor: .trailing)
                         hBar(g, CGRect(x: q.minX, y: q.minY + 11, width: q.width, height: 5),
-                             CGFloat(spec.params[pi].normalized(shown(pi))), held: grabbed == .row(k, s) || on)
+                             CGFloat(spec.params[pi].normalized(barValue(k, s))), held: grabbed == .row(k, s) || on)
                     }
                 }
             }
@@ -253,6 +273,9 @@ final class FiveBraidsDisplay: NativeDisplay {
             for (k, q) in ge.chords.enumerated() { button(g, q, k == 0 ? "off" : L.chords[k - 1].name, on: k == c) }
         }
         if let kb = ge.keys { drawKeys(g, kb) }
+        g.draw(LiveText("edit", size: 9, color: Theme.dim), at: ge.editLabel, anchor: .leading)
+        button(g, ge.editOne, "selected voice", on: !editsAll)
+        button(g, ge.editAll, "all voices", on: editsAll)
     }
 
     // the keyboard: C1 … C6, the notes playing lit, the chord root marked
@@ -349,6 +372,8 @@ final class FiveBraidsDisplay: NativeDisplay {
             }
             return done()
         }
+        if ge.editOne.contains(p) { setParam("all", 0); return done() }
+        if ge.editAll.contains(p) { setParam("all", 1); return done() }
         if let k = ge.nums.firstIndex(where: { $0.contains(p) }) { setParam("sel", Float(k)); return done() }
         if let k = ge.ons.firstIndex(where: { $0.contains(p) }) { model.pressTrigger(id, L.trigIndex(k)); return true }
         var gr: Grab?

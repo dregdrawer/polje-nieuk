@@ -4331,7 +4331,7 @@
           "kind" : "choice",
           "max" : 23,
           "min" : 0,
-          "name" : "kick engine",
+          "name" : "k engine",
           "options" : [
             "va + filter",
             "phase distortion",
@@ -4367,7 +4367,7 @@
           "kind" : "continuous",
           "max" : 48,
           "min" : -48,
-          "name" : "kick tune",
+          "name" : "k tune",
           "unit" : "st"
         },
         {
@@ -4377,7 +4377,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "kick harmonics",
+          "name" : "k harmonics",
           "unit" : "%"
         },
         {
@@ -4387,7 +4387,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "kick timbre",
+          "name" : "k timbre",
           "unit" : "%"
         },
         {
@@ -4397,7 +4397,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "kick morph",
+          "name" : "k morph",
           "unit" : "%"
         },
         {
@@ -4407,7 +4407,7 @@
           "kind" : "choice",
           "max" : 1,
           "min" : 0,
-          "name" : "kick model",
+          "name" : "k model",
           "options" : [
             "analog",
             "synthetic"
@@ -4421,7 +4421,7 @@
           "kind" : "continuous",
           "max" : 200,
           "min" : 0,
-          "name" : "kick attack",
+          "name" : "k attack",
           "unit" : "ms"
         },
         {
@@ -4431,7 +4431,7 @@
           "kind" : "continuous",
           "max" : 4000,
           "min" : 10,
-          "name" : "kick decay",
+          "name" : "k decay",
           "unit" : "ms"
         },
         {
@@ -4441,7 +4441,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "kick lpg decay",
+          "name" : "k lpg decay",
           "unit" : "%"
         },
         {
@@ -4451,7 +4451,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "kick lpg colour",
+          "name" : "k lpg colour",
           "unit" : "%"
         },
         {
@@ -4461,7 +4461,7 @@
           "kind" : "continuous",
           "max" : 1.5,
           "min" : 0,
-          "name" : "kick level",
+          "name" : "k level",
           "unit" : "%"
         },
         {
@@ -4471,7 +4471,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : -1,
-          "name" : "kick pan",
+          "name" : "k pan",
           "unit" : ""
         },
         {
@@ -4481,7 +4481,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "kick mute",
+          "name" : "k mute",
           "unit" : ""
         },
         {
@@ -4491,7 +4491,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "kick solo",
+          "name" : "k solo",
           "unit" : ""
         },
         {
@@ -4501,7 +4501,7 @@
           "kind" : "choice",
           "max" : 23,
           "min" : 0,
-          "name" : "snare engine",
+          "name" : "s engine",
           "options" : [
             "va + filter",
             "phase distortion",
@@ -4537,7 +4537,7 @@
           "kind" : "continuous",
           "max" : 48,
           "min" : -48,
-          "name" : "snare tune",
+          "name" : "s tune",
           "unit" : "st"
         },
         {
@@ -4547,7 +4547,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "snare harmonics",
+          "name" : "s harmonics",
           "unit" : "%"
         },
         {
@@ -4557,7 +4557,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "snare timbre",
+          "name" : "s timbre",
           "unit" : "%"
         },
         {
@@ -4567,7 +4567,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "snare morph",
+          "name" : "s morph",
           "unit" : "%"
         },
         {
@@ -4577,7 +4577,7 @@
           "kind" : "choice",
           "max" : 1,
           "min" : 0,
-          "name" : "snare model",
+          "name" : "s model",
           "options" : [
             "analog",
             "synthetic"
@@ -4591,7 +4591,7 @@
           "kind" : "continuous",
           "max" : 200,
           "min" : 0,
-          "name" : "snare attack",
+          "name" : "s attack",
           "unit" : "ms"
         },
         {
@@ -4601,7 +4601,7 @@
           "kind" : "continuous",
           "max" : 4000,
           "min" : 10,
-          "name" : "snare decay",
+          "name" : "s decay",
           "unit" : "ms"
         },
         {
@@ -4611,7 +4611,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "snare lpg decay",
+          "name" : "s lpg decay",
           "unit" : "%"
         },
         {
@@ -4621,7 +4621,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "snare lpg colour",
+          "name" : "s lpg colour",
           "unit" : "%"
         },
         {
@@ -4631,7 +4631,7 @@
           "kind" : "continuous",
           "max" : 1.5,
           "min" : 0,
-          "name" : "snare level",
+          "name" : "s level",
           "unit" : "%"
         },
         {
@@ -4641,7 +4641,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : -1,
-          "name" : "snare pan",
+          "name" : "s pan",
           "unit" : ""
         },
         {
@@ -4651,7 +4651,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "snare mute",
+          "name" : "s mute",
           "unit" : ""
         },
         {
@@ -4661,7 +4661,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "snare solo",
+          "name" : "s solo",
           "unit" : ""
         },
         {
@@ -4671,7 +4671,7 @@
           "kind" : "choice",
           "max" : 23,
           "min" : 0,
-          "name" : "hi-hat engine",
+          "name" : "h engine",
           "options" : [
             "va + filter",
             "phase distortion",
@@ -4707,7 +4707,7 @@
           "kind" : "continuous",
           "max" : 48,
           "min" : -48,
-          "name" : "hi-hat tune",
+          "name" : "h tune",
           "unit" : "st"
         },
         {
@@ -4717,7 +4717,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat harmonics",
+          "name" : "h harmonics",
           "unit" : "%"
         },
         {
@@ -4727,7 +4727,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat timbre",
+          "name" : "h timbre",
           "unit" : "%"
         },
         {
@@ -4737,7 +4737,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat morph",
+          "name" : "h morph",
           "unit" : "%"
         },
         {
@@ -4747,7 +4747,7 @@
           "kind" : "choice",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat model",
+          "name" : "h model",
           "options" : [
             "analog",
             "synthetic"
@@ -4761,7 +4761,7 @@
           "kind" : "continuous",
           "max" : 200,
           "min" : 0,
-          "name" : "hi-hat attack",
+          "name" : "h attack",
           "unit" : "ms"
         },
         {
@@ -4771,7 +4771,7 @@
           "kind" : "continuous",
           "max" : 4000,
           "min" : 10,
-          "name" : "hi-hat decay",
+          "name" : "h decay",
           "unit" : "ms"
         },
         {
@@ -4781,7 +4781,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat lpg decay",
+          "name" : "h lpg decay",
           "unit" : "%"
         },
         {
@@ -4791,7 +4791,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat lpg colour",
+          "name" : "h lpg colour",
           "unit" : "%"
         },
         {
@@ -4801,7 +4801,7 @@
           "kind" : "continuous",
           "max" : 1.5,
           "min" : 0,
-          "name" : "hi-hat level",
+          "name" : "h level",
           "unit" : "%"
         },
         {
@@ -4811,7 +4811,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : -1,
-          "name" : "hi-hat pan",
+          "name" : "h pan",
           "unit" : ""
         },
         {
@@ -4821,7 +4821,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat mute",
+          "name" : "h mute",
           "unit" : ""
         },
         {
@@ -4831,7 +4831,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "hi-hat solo",
+          "name" : "h solo",
           "unit" : ""
         },
         {
@@ -4841,7 +4841,7 @@
           "kind" : "choice",
           "max" : 23,
           "min" : 0,
-          "name" : "perc engine",
+          "name" : "p engine",
           "options" : [
             "va + filter",
             "phase distortion",
@@ -4877,7 +4877,7 @@
           "kind" : "continuous",
           "max" : 48,
           "min" : -48,
-          "name" : "perc tune",
+          "name" : "p tune",
           "unit" : "st"
         },
         {
@@ -4887,7 +4887,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "perc harmonics",
+          "name" : "p harmonics",
           "unit" : "%"
         },
         {
@@ -4897,7 +4897,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "perc timbre",
+          "name" : "p timbre",
           "unit" : "%"
         },
         {
@@ -4907,7 +4907,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "perc morph",
+          "name" : "p morph",
           "unit" : "%"
         },
         {
@@ -4917,7 +4917,7 @@
           "kind" : "choice",
           "max" : 1,
           "min" : 0,
-          "name" : "perc model",
+          "name" : "p model",
           "options" : [
             "analog",
             "synthetic"
@@ -4931,7 +4931,7 @@
           "kind" : "continuous",
           "max" : 200,
           "min" : 0,
-          "name" : "perc attack",
+          "name" : "p attack",
           "unit" : "ms"
         },
         {
@@ -4941,7 +4941,7 @@
           "kind" : "continuous",
           "max" : 4000,
           "min" : 10,
-          "name" : "perc decay",
+          "name" : "p decay",
           "unit" : "ms"
         },
         {
@@ -4951,7 +4951,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "perc lpg decay",
+          "name" : "p lpg decay",
           "unit" : "%"
         },
         {
@@ -4961,7 +4961,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : 0,
-          "name" : "perc lpg colour",
+          "name" : "p lpg colour",
           "unit" : "%"
         },
         {
@@ -4971,7 +4971,7 @@
           "kind" : "continuous",
           "max" : 1.5,
           "min" : 0,
-          "name" : "perc level",
+          "name" : "p level",
           "unit" : "%"
         },
         {
@@ -4981,7 +4981,7 @@
           "kind" : "continuous",
           "max" : 1,
           "min" : -1,
-          "name" : "perc pan",
+          "name" : "p pan",
           "unit" : ""
         },
         {
@@ -4991,7 +4991,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "perc mute",
+          "name" : "p mute",
           "unit" : ""
         },
         {
@@ -5001,7 +5001,7 @@
           "kind" : "toggle",
           "max" : 1,
           "min" : 0,
-          "name" : "perc solo",
+          "name" : "p solo",
           "unit" : ""
         }
       ],
@@ -8585,6 +8585,16 @@
           "max" : 1,
           "min" : 0,
           "name" : "5 on",
+          "unit" : ""
+        },
+        {
+          "curve" : "linear",
+          "def" : 0,
+          "key" : "all",
+          "kind" : "toggle",
+          "max" : 1,
+          "min" : 0,
+          "name" : "edit all voices",
           "unit" : ""
         }
       ],

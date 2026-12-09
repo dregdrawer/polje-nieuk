@@ -431,7 +431,7 @@ enum BoxLayout {
         case "knob": return 100
         case "rack": return 16 * 9 + 8 + 4 * 42 + 3 * 4 + 8
         case "drumsynth": return 4 * 14 + 8 + 42 + 8
-        case "fivebraids": return 22 + 28 + 90 + 16 + 26 + 4   // chord name, the voice numbers, faders, switches
+        case "fivebraids": return 22 + 28 + 90 + 16 + 26 + 4 + 26   // chord name, the voice numbers, faders, switches, edit one / all
         case "comp": return 92
         case "lfo": return 56
         case "fm": return 104                 // voice name, operators, the selected one's envelope

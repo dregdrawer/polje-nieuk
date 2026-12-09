@@ -1111,9 +1111,11 @@ public final class AppModel: ObservableObject {
         if autoRecording.contains(id) && !spec.params[index].isTrigger {
             recordAutomation(id, index, value, previous: patch.nodes[i].params[key] ?? spec.params[index].def)
         }
+        let before = patch.nodes[i].params[key] ?? spec.params[index].def
         patch.nodes[i].params[key] = value
         host.node(id)?.base[index] = value
         followSync(i, id, spec, key)
+        if spec.kind == "fivebraids" { spreadVoices(id, i, spec, index, from: before, to: value) }
         switch (spec.kind, key) {
         case ("sampler", "sens"):
             scheduleAnalysis(id)
@@ -1131,6 +1133,24 @@ public final class AppModel: ObservableObject {
         default: break
         }
         scheduleAutosave()
+    }
+
+    /// five braids with "all voices" on: one voice's setting moves the same setting of the other four by as much
+    /// (so the chord and the pan spread keep their shape).
+    private var spreadingVoices = false
+    private func spreadVoices(_ id: UUID, _ i: Int, _ spec: ModuleSpec, _ index: Int, from: Float, to: Float) {
+        typealias L = FiveBraidsLayout
+        guard !spreadingVoices, L.allIndex < spec.params.count,
+              (patch.nodes[i].params["all"] ?? 0) > 0.5, let (v, s) = L.voiceSetting(index) else { return }
+        spreadingVoices = true
+        defer { spreadingVoices = false }
+        let ps = spec.params[index]
+        let d = ps.normalized(to) - ps.normalized(from)
+        for k in 0..<L.voices where k != v {
+            let j = L.base(k) + s, pj = spec.params[j]
+            let now = patch.nodes[i].params[pj.key] ?? pj.def
+            setParam(id, j, pj.value(fromNormalized: min(max(pj.normalized(now) + d, 0), 1)))
+        }
     }
 
     // MARK: Automation (hold the header's record icon and move things: the box's changes loop for 4 bars)

@@ -499,7 +499,7 @@ float readoutHeight(const std::string& k) {
     if (k == "clock") return 40;
     if (k == "scope") return 160;
     if (k == "wave") return 170;
-    if (k == "fivebraids") return 22 + 28 + 90 + 16 + 26 + 4;   // chord name, the voice numbers, faders, switches
+    if (k == "fivebraids") return 22 + 28 + 90 + 16 + 26 + 4 + 26;   // chord name, the voice numbers, faders, switches, edit one / all
     if (k == "chord") return 58;
     return hasReadout(k) ? readout : 0;
 }

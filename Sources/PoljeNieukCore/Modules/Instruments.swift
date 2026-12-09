@@ -340,8 +340,9 @@ public enum DrumSynthLayout {
                               ParamSpec("swing", "swing", 0, 0.5, 0, unit: "%"),
                               .choice("sel", "voice", names, def: 0),
                               ParamSpec("master", "master", 0, 1.5, 0.9, unit: "%")]
-        for (k, n) in names.enumerated() {
-            let d = defaults[k]
+        // each row starts with the voice's first letter (k, s, h, p), so the engine's name has room
+        for (k, name) in names.enumerated() {
+            let n = String(name.prefix(1)), d = defaults[k]
             p.append(.choice("e\(k + 1)", "\(n) engine", MacroEngines.names, def: engines[k]))
             p.append(ParamSpec("t\(k + 1)", "\(n) tune", -48, 48, 0, unit: "st"))
             p.append(ParamSpec("h\(k + 1)", "\(n) harmonics", 0, 1, d.h, unit: "%"))

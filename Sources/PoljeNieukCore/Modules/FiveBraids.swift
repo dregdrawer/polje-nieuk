@@ -18,6 +18,12 @@ public enum FiveBraidsLayout {
     public static func trigIndex(_ v: Int) -> Int { globals + voices * perVoice + v }
     /// each voice on / off (the 1–5 buttons), stored after the triggers so older patches keep their slots
     public static func onIndex(_ v: Int) -> Int { globals + voices * perVoice + voices + v }
+    /// the switch under the keyboard: a change to one voice's setting moves the same setting of every voice
+    public static let allIndex = globals + voices * perVoice + 2 * voices
+    /// the voice and the setting a parameter belongs to (nil for the shared ones)
+    public static func voiceSetting(_ i: Int) -> (voice: Int, setting: Int)? {
+        i >= globals && i < globals + voices * perVoice ? ((i - globals) / perVoice, (i - globals) % perVoice) : nil
+    }
     /// the inlets: pitch, trig, then one pitch inlet per voice
     public static let inputs = ["pitch", "trig"] + (1...voices).map { "\($0)" }
     /// the outlets: the stereo mix, then each voice on its own (patched: that voice leaves the mix)
@@ -79,6 +85,7 @@ public enum FiveBraidsLayout {
         }
         for v in 0..<voices { p.append(.trigger("g\(v + 1)", "\(v + 1)")) }
         for v in 0..<voices { p.append(.toggle("o\(v + 1)", "\(v + 1) on", true)) }
+        p.append(.toggle("all", "edit all voices", false))
         return p
     }
 
@@ -104,7 +111,8 @@ public enum FiveBraidsLayout {
 final class FiveBraidsNode: DSPNode {
     // inputs: 0 pitch (0.1 = 1 octave: a chord on it gives each voice a note), 1 trig (every voice),
     // 2–6 each voice's own pitch, added to its note (an LFO for vibrato, a sequence for one voice)
-    // readouts: 0–4 each voice's note (MIDI), 5–9 its loudness, 10–14 how many times it's been triggered
+    // readouts: 0–4 each voice's note (MIDI), 5–9 its loudness, 10–14 how many times it's been triggered,
+    // 15–19 what its own pitch inlet adds (semitones: the freq fader shows it)
     private static let vowels: [[Float]] = [[730, 1090, 2440], [530, 1840, 2480], [270, 2290, 3010], [570, 840, 2410], [300, 870, 2240]]
     private static let ratios: [Float] = [0.5, 1, 1.5, 2, 3, 4, 5, 7]
 
@@ -332,7 +340,9 @@ final class FiveBraidsNode: DSPNode {
                 note = L.note(k, freq: params[b], root: root, scale: scale, chord: chord, croot: croot, coct: coct,
                               cv: hasPitch ? cvSemitones(inputs[0][frames - 1]) : 0)
             }
-            if isConnected(connected, 2 + k) { note += cvSemitones(inputs[2 + k][frames - 1]) }
+            let own = isConnected(connected, 2 + k) ? cvSemitones(inputs[2 + k][frames - 1]) : 0
+            note += own
+            readouts[15 + k] = own
             note += params[b + 1]
             readouts[k] = note
             s.targetHz = 440 * exp2f((note - 69) / 12)

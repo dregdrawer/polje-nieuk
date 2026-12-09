@@ -988,9 +988,11 @@ void AppModel::setParam(const juce::String& id, int idx, float v, bool linked) {
     }
     if (key == "div" && patternKinds.count(spec->kind)) rescalePattern(id, *spec, paramOr(pn, key, ps.def), v);
     if (autoRecording.count(id) && !ps.isTrigger()) recordAutomation(id, idx, v, paramOr(patch.nodes[size_t(i)], key, ps.def));
+    float before = paramOr(patch.nodes[size_t(i)], key, ps.def);
     patch.nodes[size_t(i)].params[key] = v;
     if (auto* d = node(id)) d->base[size_t(idx)] = v;
     followSync(i, id, *spec, key);
+    if (spec->kind == "fivebraids") spreadVoices(id, i, *spec, idx, before, v);
     if (spec->kind == "sampler" && key == "sens") { analyzeID = id; analyzeAt = now() + 0.15; }
     if (spec->kind == "peq" && key == "bands") {
         int n = ParametricEQ::bandCount(v);
@@ -1006,6 +1008,27 @@ void AppModel::setParam(const juce::String& id, int idx, float v, bool linked) {
     patchChanged();
     scheduleAutosave();
     if (linked) syncLinked(id, idx, v);
+}
+
+/// five braids with "all voices" on: one voice's setting moves the same setting of the other four by as much
+/// (so the chord and the pan spread keep their shape).
+void AppModel::spreadVoices(const juce::String& id, int i, const ModuleSpec& spec, int idx, float from, float to) {
+    namespace L = FiveBraidsLayout;
+    if (spreadingVoices || L::allIndex >= int(spec.params.size())) return;
+    if (paramOr(patch.nodes[size_t(i)], "all", 0.0f) <= 0.5f) return;
+    if (idx < L::globals || idx >= L::globals + L::voices * L::perVoice) return;
+    int v = (idx - L::globals) / L::perVoice, s = (idx - L::globals) % L::perVoice;
+    spreadingVoices = true;
+    auto& ps = spec.params[size_t(idx)];
+    float d = ps.normalized(to) - ps.normalized(from);
+    for (int k = 0; k < L::voices; ++k) {
+        if (k == v) continue;
+        int j = L::base(k) + s;
+        auto& pj = spec.params[size_t(j)];
+        float now = paramOr(patch.nodes[size_t(i)], pj.key, pj.def);
+        setParam(id, j, pj.valueFromNormalized(juce::jlimit(0.0f, 1.0f, pj.normalized(now) + d)));
+    }
+    spreadingVoices = false;
 }
 
 void AppModel::syncLinked(const juce::String& id, int idx, float v) {

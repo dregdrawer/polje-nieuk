@@ -292,6 +292,8 @@ public:
     juce::AudioDeviceManager devices;
 
 private:
+    bool spreadingVoices = false;
+    void spreadVoices(const juce::String& id, int i, const ModuleSpec& spec, int idx, float from, float to);
     void handleAsyncUpdate() override;
     void timerCallback() override;
     void topologyChanged();

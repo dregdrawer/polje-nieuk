@@ -13,7 +13,7 @@ namespace L = FiveBraidsLayout;
 juce::String u8s(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
 
 constexpr float headH = 22, numH = 28, valH = 16, volH = 6 + 44 + 16, onH = 6 + 20, rowH = 19, allH = 8 + float(L::perVoice) * rowH;
-constexpr float minBar = 90, cellH = 18, keysH = 56;
+constexpr float minBar = 90, cellH = 18, keysH = 56, editH = 8 + 18;   // editH: the edit selected / all switch (the foot)
 constexpr int lowKey = 24, highKey = 84;
 
 bool isBlack(int n) { int m = ((n % 12) + 12) % 12; return m == 1 || m == 3 || m == 6 || m == 8 || m == 10; }
@@ -28,12 +28,20 @@ struct Geo {
     std::optional<Rect> side, keys;
     std::vector<Rect> algos, chords;
     std::optional<Pt> algoLabel, chordLabel;
+    /// across the foot: what a change to one voice moves — that voice / all five
+    Pt editLabel; Rect editOne, editAll;
 };
 
 Geo geo(Rect r0) {
     // a gutter down each side for the voices' own ports and their numbers
-    Rect r = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
+    Rect full = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
+    Rect r(full.getX(), full.getY(), full.getWidth(), full.getHeight() - editH);
     Geo g; g.main = r;
+    float ey = full.getBottom() - 18, lw = textWidth("edit", 9) + 8;
+    float bw = std::min((full.getWidth() - lw - 4) / 2, 140.0f);
+    g.editLabel = Pt(full.getX(), ey + 9);
+    g.editOne = Rect(full.getX() + lw, ey, bw, 18);
+    g.editAll = Rect(g.editOne.getRight() + 4, ey, bw, 18);
     bool sideBySide = false;
     // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
     if (r.getWidth() >= 520) {
@@ -152,6 +160,15 @@ public:
     /// What's playing now: automation, CV and the lanes included (drawn); a drag starts from `value`.
     float shown(int i) { if (auto* d = dsp()) return d->params[size_t(i)]; return value(i); }
     float norm(int i) { return spec.params[size_t(i)].normalized(shown(i)); }
+    /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).
+    float barNorm(int k, int s) {
+        int i = L::base(k) + s;
+        auto& ps = spec.params[size_t(i)];
+        float v = shown(i);
+        if (s == 0) if (auto* d = dsp()) v = std::clamp(v + d->readouts[size_t(15 + k)], ps.min, ps.max);
+        return ps.normalized(v);
+    }
+    bool editsAll() const { return p("all", 0) > 0.5f; }
     bool isOn(int k) const { return p("o" + std::to_string(k + 1), 1) > 0.5f; }
 
     std::vector<int> notes() {
@@ -167,7 +184,10 @@ public:
         return { part("faders", r, [this] {
             int64_t h = LiveSig::patch(node);
             if (auto* d = dsp()) {
-                for (int k = 0; k < L::voices; ++k) LiveSig::mix(h, int64_t(std::lround(d->readouts[size_t(k)])));
+                for (int k = 0; k < L::voices; ++k) {
+                    LiveSig::mix(h, int64_t(std::lround(d->readouts[size_t(k)])));
+                    LiveSig::mix(h, int64_t(std::lround(d->readouts[size_t(15 + k)] / 48 * 200)));
+                }
                 for (size_t i = 0; i < spec.params.size(); ++i) LiveSig::mix(h, int64_t(std::lround(spec.params[i].normalized(d->params[i]) * 200)));
             }
             LiveSig::mix(h, grabbedKey());
@@ -235,8 +255,7 @@ public:
             // its switch: on (lit) / off; an off voice's column is faded
             button(g, ge.ons[size_t(k)], isOn(k) ? "on" : "off", isOn(k));
             g.dimmed(isOn(k) ? 1.0f : 0.35f, [&] {
-                int i = L::base(k) + w;
-                vBar(g, ge.bars[size_t(k)], norm(i), grab == Grab { 0, k, 0 });
+                vBar(g, ge.bars[size_t(k)], barNorm(k, w), grab == Grab { 0, k, 0 });
                 auto vr = ge.vals[size_t(k)];
                 g.text(fitText(label(k, w), 9, vr.getWidth()), { vr.getCentreX(), vr.getCentreY() + 1 }, 9, Theme::text());
                 if (k < int(ge.vols.size())) {
@@ -253,7 +272,7 @@ public:
                         float vw = textWidth(val, 8);
                         g.textLeft(fitText(name, 8, std::max(q.getWidth() - vw - 4, 8.0f), on), { q.getX(), q.getY() + 5 }, 8, on ? Theme::text() : Theme::dim(), on);
                         g.textRight(val, { q.getRight(), q.getY() + 5 }, 8, on ? Theme::text() : Theme::dim());
-                        hBar(g, Rect(q.getX(), q.getY() + 11, q.getWidth(), 5), norm(L::base(k) + s), grab == Grab { 2, k, s } || on);
+                        hBar(g, Rect(q.getX(), q.getY() + 11, q.getWidth(), 5), barNorm(k, s), grab == Grab { 2, k, s } || on);
                     }
                 }
             });
@@ -269,6 +288,9 @@ public:
             for (size_t k = 0; k < ge.chords.size(); ++k) button(g, ge.chords[k], k == 0 ? juce::String("off") : u8s(L::chords[k - 1].name), int(k) == c);
         }
         if (ge.keys) drawKeys(g, *ge.keys);
+        g.textLeft("edit", ge.editLabel, 9, Theme::dim());
+        button(g, ge.editOne, "selected voice", !editsAll());
+        button(g, ge.editAll, "all voices", editsAll());
     }
 
     struct Key { int n; Rect r; bool black; };
@@ -328,6 +350,8 @@ public:
             }
             return done();
         }
+        if (ge.editOne.contains(p)) { setParam("all", 0); return done(); }
+        if (ge.editAll.contains(p)) { setParam("all", 1); return done(); }
         if (int k = hit(ge.nums, p); k >= 0) { setParam("sel", float(k)); return done(); }
         if (int k = hit(ge.ons, p); k >= 0) { model.pressTrigger(id, L::trigIndex(k)); return true; }
         Grab gr;
@@ -372,7 +396,7 @@ public:
     std::optional<std::pair<juce::String, juce::String>> help(Pt, Rect) override {
         return std::make_pair(juce::String("five braids"), juce::String::fromUTF8(("Each big bar is one voice's " + L::voiceParams[size_t(which())]
             + " \xe2\x80\x94 pick which setting with \"faders control\" (or click a setting's name). Click a number to show that voice's rows. "
-              "Drag a bar (shift for fine), double-click to reset. Each voice's on / off switch sits at the foot of its column (on again plays it); "
+              "Drag a bar (shift for fine), double-click to reset. Edit \"all voices\" (at the foot) moves the same setting of every voice together, each keeping its distance from the others. Each voice's on / off switch sits at the foot of its column (on again plays it); "
               "inlets 1-5 bend each voice's pitch (an LFO for vibrato), outlets 1-5 take a voice out of the mix. Stretch the box taller for volume faders and every setting of every voice, "
               "wider for the algorithms, chords and keyboard.").c_str()));
     }

@@ -266,7 +266,9 @@ void FiveBraidsNode::process(int frames, const float* const* in, uint64_t con, P
         float n;
         if (hasPitch && np > 1) n = 60 + cvSemitones(voice(in[0], k % np)[frames - 1]);
         else n = L::note(k, params[size_t(b)], root, scale, chord, croot, coct, hasPitch ? cvSemitones(in[0][frames - 1]) : 0);
-        if (isConnected(con, 2 + k)) n += cvSemitones(in[2 + k][frames - 1]);     // the voice's own pitch inlet
+        float own = isConnected(con, 2 + k) ? cvSemitones(in[2 + k][frames - 1]) : 0.0f;   // the voice's own pitch inlet
+        n += own;
+        readouts[size_t(15 + k)] = own;                                              // the freq fader shows it
         n += params[size_t(b + 1)];
         readouts[size_t(k)] = n;
         s.targetHz = 440 * std::exp2((n - 69) / 12);
