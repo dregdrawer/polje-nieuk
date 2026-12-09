@@ -974,6 +974,7 @@ final class ControlsDisplay: NativeDisplay {
                 var h = LiveSig.q(Float(cell.live), 512)
                 LiveSig.mix(&h, cell.label.hashValue)
                 LiveSig.mix(&h, (cell.name ?? "").hashValue)
+                LiveSig.mix(&h, (cell.targetParam ?? "").hashValue)     // a mixer channel's name can change upstream
                 return h
             }) { [weak self] g, size in
                 guard let self, let cell = self.cell(k) else { return }

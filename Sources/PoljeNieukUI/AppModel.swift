@@ -2098,14 +2098,14 @@ public final class AppModel: ObservableObject {
     }
 
     /// mix / smix: channel k's level and pan rows carry the name of what plays into it — the instrument at the
-    /// start of the chain (followed back through effects), e.g. "wave level"; the number when nothing's patched.
+    /// start of the chain (followed back through effects): "wave", "wave pan"; the number when nothing's patched.
     func rowSpec(_ n: PatchNode, _ spec: ModuleSpec, _ i: Int) -> ParamSpec {
         var ps = spec.params[i]
         guard n.kind == "mix" || n.kind == "smix", i >= 1, i < MixerLayout.masterIndex else { return ps }
         let k = (i - 1) / 2
         let ports = n.kind == "smix" ? [2 * k, 2 * k + 1] : [k]
         guard let src = sourceName(into: n.id, ports: ports) else { return ps }
-        ps.name = src + (i % 2 == 1 ? " level" : " pan")
+        ps.name = i % 2 == 1 ? src : src + " pan"           // the level row is just the name
         return ps
     }
     /// The name of the instrument (or whatever starts the chain) feeding these inlets.

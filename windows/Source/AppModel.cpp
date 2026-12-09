@@ -1734,7 +1734,7 @@ ParamSpec AppModel::rowSpec(const PatchNode& n, const ModuleSpec& spec, int i) c
     if ((n.kind != "mix" && n.kind != "smix") || i < 1 || i >= MixerLayout::masterIndex) return ps;
     int k = (i - 1) / 2;
     std::vector<int> ports = n.kind == "smix" ? std::vector<int> { 2 * k, 2 * k + 1 } : std::vector<int> { k };
-    if (auto src = sourceName(n.id, ports)) ps.name = (*src + (i % 2 == 1 ? " level" : " pan")).toStdString();
+    if (auto src = sourceName(n.id, ports)) ps.name = (i % 2 == 1 ? *src : *src + " pan").toStdString();   // the level row is just the name
     return ps;
 }
 

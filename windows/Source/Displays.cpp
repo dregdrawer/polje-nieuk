@@ -1476,8 +1476,10 @@ public:
         auto* s = n ? Registry::spec(n->kind) : nullptr;
         if (!n || !s) return std::nullopt;
         juce::String more = cs.size() > 1 ? " +" + juce::String(int(cs.size()) - 1) : juce::String();
-        Target t { model.label(*n), BoxLayout::inletName(*s, c->toPort) + more, nullptr };
         int pi = c->toPort - kParamPortBase;
+        // a mixer's level / pan: named after what plays into that channel ("wave"), as on the mixer itself
+        juce::String pname = pi >= 0 && pi < int(s->params.size()) ? juce::String(model.rowSpec(*n, *s, pi).name) : BoxLayout::inletName(*s, c->toPort);
+        Target t { model.label(*n), pname + more, nullptr };
         auto* d = model.node(n->id);
         if (pi >= 0 && pi < int(s->params.size()) && d) {
             auto ps = s->params[size_t(pi)];
@@ -1596,6 +1598,7 @@ public:
                 int64_t h = LiveSig::q(live(k), 512);
                 LiveSig::mix(h, label(k, target(k)).hashCode64());
                 LiveSig::mix(h, ctlName(k).value_or("").hashCode64());
+                { auto t = target(k); LiveSig::mix(h, t ? t->param.hashCode64() : 0); }   // a mixer channel's name can change upstream
                 return h;
             }, [this, k](GC& g, Pt size) { drawCell(g, size, k); }, 2));
         return list;

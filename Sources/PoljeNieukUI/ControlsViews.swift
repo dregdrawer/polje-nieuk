@@ -70,7 +70,9 @@ struct ControlsView: View {
             // running: the parameter's live value; audio off: what this control will set it to
             value = { model.isRunning ? ps.display(dsp.params[pi]) : ps.display(ps.value(fromNormalized: pos)) }
         }
-        return (model.label(for: n), BoxLayout.inletName(spec, c.toPort) + more, value)
+        // a mixer's level / pan: named after what plays into that channel ("wave"), as on the mixer itself
+        let name = pi >= 0 && pi < spec.params.count ? model.rowSpec(n, spec, pi).name : BoxLayout.inletName(spec, c.toPort)
+        return (model.label(for: n), name + more, value)
     }
 }
 
