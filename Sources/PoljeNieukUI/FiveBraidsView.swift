@@ -148,6 +148,7 @@ final class FiveBraidsDisplay: NativeDisplay {
             var h = LiveSig.patch(self.node)
             if let d = m.node(nid) {
                 for k in 0..<L.voices { LiveSig.mix(&h, Int(d.readouts[k].rounded())) }
+                for i in 0..<self.spec.params.count { LiveSig.mix(&h, LiveSig.q(self.spec.params[i].normalized(d.params[i]), 200)) }
             }
             LiveSig.mix(&h, self.grabbedKey)
             return LiveSig.styled(h)
@@ -155,6 +156,8 @@ final class FiveBraidsDisplay: NativeDisplay {
     }
 
     private func value(_ i: Int) -> Float { node.params[spec.params[i].key] ?? spec.params[i].def }
+    /// What's playing now: automation, CV and the lanes included (the buttons and bars show this; a drag starts from `value`).
+    private func shown(_ i: Int) -> Float { dsp.map { $0.params[i] } ?? value(i) }
 
     /// A vertical bar, exactly the rows' bar stood on end: a pale track, the value in soft grey.
     private func vBar(_ g: LiveGC, _ b: CGRect, _ f: CGFloat, held: Bool) {
@@ -213,13 +216,13 @@ final class FiveBraidsDisplay: NativeDisplay {
             button(g, ge.ons[k], isOn(k) ? "on" : "off", on: isOn(k))
             g.dimmed(isOn(k) ? 1 : 0.35) { g in
                 let i = L.base(k) + w
-                vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(value(i))), held: grabbed == .main(k))
+                vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(shown(i))), held: grabbed == .main(k))
                 g.draw(LiveText(fitText(label(k, w), size: 9, width: ge.vals[k].width), size: 9, color: Theme.text),
                        at: CGPoint(x: ge.vals[k].midX, y: ge.vals[k].midY + 1), anchor: .center)
                 // taller: the voice's volume
                 if k < ge.vols.count {
                     let li = L.base(k) + 4
-                    vBar(g, ge.vols[k], CGFloat(spec.params[li].normalized(value(li))), held: grabbed == .vol(k))
+                    vBar(g, ge.vols[k], CGFloat(spec.params[li].normalized(shown(li))), held: grabbed == .vol(k))
                     g.draw(LiveText("vol " + label(k, 4), size: 9, color: Theme.dim),
                            at: CGPoint(x: ge.volVals[k].midX, y: ge.volVals[k].midY + 1), anchor: .center)
                 }
@@ -234,7 +237,7 @@ final class FiveBraidsDisplay: NativeDisplay {
                                at: CGPoint(x: q.minX, y: q.minY + 5), anchor: .leading)
                         g.draw(LiveText(val, size: 8, color: on ? Theme.text : Theme.dim), at: CGPoint(x: q.maxX, y: q.minY + 5), anchor: .trailing)
                         hBar(g, CGRect(x: q.minX, y: q.minY + 11, width: q.width, height: 5),
-                             CGFloat(spec.params[pi].normalized(value(pi))), held: grabbed == .row(k, s) || on)
+                             CGFloat(spec.params[pi].normalized(shown(pi))), held: grabbed == .row(k, s) || on)
                     }
                 }
             }
@@ -242,12 +245,12 @@ final class FiveBraidsDisplay: NativeDisplay {
         // wide: algorithms, chords, the keyboard
         if let p = ge.algoLabel {
             g.draw(LiveText("algorithm", size: 9, color: Theme.dim), at: p, anchor: .leading)
-            let a = clampIndex(value(0), L.algos.count)
+            let a = clampIndex(shown(0), L.algos.count)
             for (k, q) in ge.algos.enumerated() { button(g, q, L.algos[k], on: k == a) }
         }
         if let p = ge.chordLabel {
             g.draw(LiveText("chords", size: 9, color: Theme.dim), at: p, anchor: .leading)
-            let c = clampIndex(value(7), L.chords.count + 1)
+            let c = clampIndex(shown(7), L.chords.count + 1)
             for (k, q) in ge.chords.enumerated() { button(g, q, k == 0 ? "off" : L.chords[k - 1].name, on: k == c) }
         }
         if let kb = ge.keys { drawKeys(g, kb) }
@@ -267,7 +270,7 @@ final class FiveBraidsDisplay: NativeDisplay {
         return out
     }
     private func chordRootNote() -> Int {
-        48 + clampIndex(value(8), 12) + 12 * Int(value(9).rounded())
+        48 + clampIndex(shown(8), 12) + 12 * Int(shown(9).rounded())
     }
     private func drawKeys(_ g: LiveGC, _ kb: CGRect) {
         let playing = Set(notes()), root = chordRootNote()
@@ -285,7 +288,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     /// The value of voice k's setting s, in words: the note for freq, the setting's own words otherwise.
     private func label(_ k: Int, _ s: Int) -> String {
         let i = L.base(k) + s, p = spec.params[i]
-        let v = value(i)
+        let v = shown(i)
         switch s {
         case 0:
             let n = Int((dsp?.readouts[k] ?? v + 48).rounded())
