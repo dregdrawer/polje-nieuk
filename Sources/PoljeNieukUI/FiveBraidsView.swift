@@ -93,30 +93,39 @@ final class FiveBraidsDisplay: NativeDisplay {
             }
         }
         if let s = g.side {
-            func grid(_ n: Int, cols: Int, in a: CGRect) -> [CGRect]? {
-                let rows = (n + cols - 1) / cols
-                guard 14 + CGFloat(rows) * Self.cellH <= a.height else { return nil }
+            // the cells stretch to fill the panel's height (no taller than 44): the same height in both grids
+            func rowsOf(_ n: Int, _ cols: Int) -> Int { (n + cols - 1) / cols }
+            func grid(_ n: Int, cols: Int, ch: CGFloat, in a: CGRect) -> [CGRect] {
                 let cw = (a.width + 3) / CGFloat(cols)
-                return (0..<n).map { CGRect(x: a.minX + CGFloat($0 % cols) * cw, y: a.minY + 14 + CGFloat($0 / cols) * Self.cellH,
-                                            width: cw - 3, height: Self.cellH - 3) }
+                return (0..<n).map { CGRect(x: a.minX + CGFloat($0 % cols) * cw, y: a.minY + 14 + CGFloat($0 / cols) * ch,
+                                            width: cw - 3, height: ch - 3) }
             }
+            let nA = L.algos.count, nC = L.chords.count + 1
             if sideBySide {
                 // two panels the same width, both in as few columns as fit the height (the same count, so the cells match)
                 let pw = (s.width - 16) / 2
                 let ar = CGRect(x: s.minX, y: s.minY, width: pw, height: s.height)
                 let cr = CGRect(x: ar.maxX + 16, y: s.minY, width: pw, height: s.height)
                 for cols in 3...8 {
-                    if let a = grid(L.algos.count, cols: cols, in: ar), let c = grid(L.chords.count + 1, cols: cols, in: cr) {
-                        g.algos = a; g.chords = c
-                        g.algoLabel = CGPoint(x: ar.minX, y: ar.minY + 5); g.chordLabel = CGPoint(x: cr.minX, y: cr.minY + 5)
-                        break
-                    }
+                    let rows = max(rowsOf(nA, cols), rowsOf(nC, cols))
+                    let ch = min((s.height - 14) / CGFloat(rows), 44)
+                    guard ch >= Self.cellH else { continue }
+                    g.algos = grid(nA, cols: cols, ch: ch, in: ar); g.chords = grid(nC, cols: cols, ch: ch, in: cr)
+                    g.algoLabel = CGPoint(x: ar.minX, y: ar.minY + 5); g.chordLabel = CGPoint(x: cr.minX, y: cr.minY + 5)
+                    break
                 }
             } else {
-                if let a = grid(L.algos.count, cols: 6, in: s) { g.algos = a; g.algoLabel = CGPoint(x: s.minX, y: s.minY + 5) }
-                let cy = s.minY + Self.gridH(L.algos.count, cols: 6)
-                if !g.algos.isEmpty, let c = grid(L.chords.count + 1, cols: 6, in: CGRect(x: s.minX, y: cy, width: s.width, height: s.maxY - cy)) {
-                    g.chords = c; g.chordLabel = CGPoint(x: s.minX, y: cy + 5)
+                // algorithms over chords, six across; both labels and the gap between take 14 + 14 + 10
+                let rows = rowsOf(nA, 6) + rowsOf(nC, 6)
+                let ch = min((s.height - 38) / CGFloat(rows), 44)
+                if ch >= Self.cellH {
+                    g.algos = grid(nA, cols: 6, ch: ch, in: s); g.algoLabel = CGPoint(x: s.minX, y: s.minY + 5)
+                    let cy = s.minY + 14 + CGFloat(rowsOf(nA, 6)) * ch + 10
+                    g.chords = grid(nC, cols: 6, ch: ch, in: CGRect(x: s.minX, y: cy, width: s.width, height: s.maxY - cy))
+                    g.chordLabel = CGPoint(x: s.minX, y: cy + 5)
+                } else if 14 + CGFloat(rowsOf(nA, 6)) * Self.cellH <= s.height {
+                    // short: the algorithms alone
+                    g.algos = grid(nA, cols: 6, ch: Self.cellH, in: s); g.algoLabel = CGPoint(x: s.minX, y: s.minY + 5)
                 }
             }
         }
