@@ -1729,6 +1729,43 @@ void AppModel::copyBuffer(const juce::String& src, const juce::String& dst) {
     b->load(audio);
 }
 
+ParamSpec AppModel::rowSpec(const PatchNode& n, const ModuleSpec& spec, int i) const {
+    auto ps = spec.params[size_t(i)];
+    if ((n.kind != "mix" && n.kind != "smix") || i < 1 || i >= MixerLayout::masterIndex) return ps;
+    int k = (i - 1) / 2;
+    std::vector<int> ports = n.kind == "smix" ? std::vector<int> { 2 * k, 2 * k + 1 } : std::vector<int> { k };
+    if (auto src = sourceName(n.id, ports)) ps.name = (*src + (i % 2 == 1 ? " level" : " pan")).toStdString();
+    return ps;
+}
+
+std::optional<juce::String> AppModel::sourceName(const juce::String& into, const std::vector<int>& ports) const {
+    // the cable into the lowest of these inlets (or, for an effect, into its lowest audio inlet)
+    auto feeding = [&](const juce::String& id, auto accept) -> std::optional<juce::String> {
+        const PatchCable* best = nullptr;
+        for (auto& c : patch.cables) if (c.toNode == id && accept(c.toPort) && (!best || c.toPort < best->toPort)) best = &c;
+        if (!best) return std::nullopt;
+        return best->fromNode;
+    };
+    std::set<juce::String> seen { into };
+    auto at = feeding(into, [&](int p) { return std::find(ports.begin(), ports.end(), p) != ports.end(); });
+    while (at && !seen.count(*at)) {
+        auto cur = *at;
+        seen.insert(cur);
+        const PatchNode* node = nullptr;
+        for (auto& x : patch.nodes) if (x.id == cur) { node = &x; break; }
+        if (!node) return std::nullopt;
+        auto* s = Registry::spec(node->kind);
+        std::string cat = s ? s->category : "";
+        // effects and dynamics pass the sound on: look at what feeds their first audio inlet
+        bool passes = (cat == "Effects" || cat == "Dynamics" || cat == "Loop & Grain" || cat == "Utility")
+                      && node->kind != "mix" && node->kind != "smix" && node->kind != "arrange";
+        auto next = feeding(cur, [](int p) { return p < kParamPortBase; });
+        if (!passes || !next) return label(*node);
+        at = next;
+    }
+    return std::nullopt;
+}
+
 juce::String AppModel::label(const PatchNode& n) const {
     auto* s = Registry::spec(n.kind);
     juce::String name = s ? juce::String::fromUTF8(s->name.c_str()) : juce::String(n.kind);

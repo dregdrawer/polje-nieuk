@@ -48,10 +48,11 @@ void resetAll() { for (auto s : { background, windows, cables }) set(s, std::nul
 void schemeChanged() { ++version; }
 bool anyCustom() { return colour(background) || colour(windows) || colour(cables); }
 static double lum(juce::Colour c) { return 0.2126 * c.getFloatRed() + 0.7152 * c.getFloatGreen() + 0.0722 * c.getFloatBlue(); }
-// terminal: the boxes are the background's colour, and everything on them comes from one ink - the "lines"
-// colour (the cords' slot), or light / dark tones of the background when none is chosen
+// terminal: the boxes are the windows colour (the background's when none is chosen), and everything on them comes
+// from one ink - the "lines" colour (the cords' slot), or light / dark tones of the box when none is chosen
 static std::optional<WindowPalette> terminalPalette() {
-    auto bgC = colour(background), lineC = colour(cables);
+    auto bgC = colour(windows), lineC = colour(cables);
+    if (!bgC) bgC = colour(background);
     if (!bgC && !lineC) return std::nullopt;
     auto box = bgC.value_or(Theme::defaultBox());
     bool isLight = lum(box) > 0.5;

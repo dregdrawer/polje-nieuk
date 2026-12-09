@@ -392,7 +392,7 @@ void paint(GC& g, const BoxGeo& geo, AppModel& m, bool selected, bool dropTarget
         else {
             portRowsDraw(g, geo);
             for (auto& [i, r] : geo.triggers()) trigger(g, r, spec.params[size_t(i)]);
-            for (auto& [i, r] : geo.rows()) if (!liveRows.count(i)) paramRow(g, r, spec.params[size_t(i)], m.value(node, i, spec));
+            for (auto& [i, r] : geo.rows()) if (!liveRows.count(i)) paramRow(g, r, m.rowSpec(node, spec, i), m.value(node, i, spec));   // mixers: rows named after what plays into them
         }
         if (auto d = geo.display(); d && display) display->paintStatic(g, *d);
     });

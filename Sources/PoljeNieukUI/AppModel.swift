@@ -2074,6 +2074,33 @@ public final class AppModel: ObservableObject {
         b.load(audio.prefix(b.bufferCapacity))
     }
 
+    /// mix / smix: channel k's level and pan rows carry the name of what plays into it — the instrument at the
+    /// start of the chain (followed back through effects), e.g. "wave level"; the number when nothing's patched.
+    func rowSpec(_ n: PatchNode, _ spec: ModuleSpec, _ i: Int) -> ParamSpec {
+        var ps = spec.params[i]
+        guard n.kind == "mix" || n.kind == "smix", i >= 1, i < MixerLayout.masterIndex else { return ps }
+        let k = (i - 1) / 2
+        let ports = n.kind == "smix" ? [2 * k, 2 * k + 1] : [k]
+        guard let src = sourceName(into: n.id, ports: ports) else { return ps }
+        ps.name = src + (i % 2 == 1 ? " level" : " pan")
+        return ps
+    }
+    /// The name of the instrument (or whatever starts the chain) feeding these inlets.
+    func sourceName(into id: UUID, ports: [Int]) -> String? {
+        var seen: Set<UUID> = [id]
+        var at = patch.cables.filter { $0.toNode == id && ports.contains($0.toPort) }.min { $0.toPort < $1.toPort }?.fromNode
+        while let cur = at, !seen.contains(cur), let node = patch.nodes.first(where: { $0.id == cur }) {
+            seen.insert(cur)
+            let cat = ModuleRegistry.spec(node.kind)?.category ?? ""
+            // effects and dynamics pass the sound on: look at what feeds their first audio inlet
+            let passes = ["Effects", "Dynamics", "Loop & Grain", "Utility"].contains(cat) && !["mix", "smix", "arrange"].contains(node.kind)
+            let next = patch.cables.filter { $0.toNode == cur && $0.toPort < kParamPortBase }.min { $0.toPort < $1.toPort }?.fromNode
+            if !passes || next == nil { return label(for: node) }
+            at = next
+        }
+        return nil
+    }
+
     /// "looper 2" style names, for menus.
     func label(for n: PatchNode) -> String {
         let name = ModuleRegistry.spec(n.kind)?.name ?? n.kind

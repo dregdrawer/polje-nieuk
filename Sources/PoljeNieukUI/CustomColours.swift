@@ -93,12 +93,12 @@ enum CustomColours {
         return WindowPalette(isLight: false, box: w(0), row: w(0), fill: w(0.3), border: w(0.55), faint: w(0.3), text: w(1), dim: w(0.6))
     }()
 
-    /// terminal: the boxes are the background's colour, and everything drawn on them comes from one ink — the
-    /// "lines" colour (the cords' slot), or light / dark tones of the background when none is chosen.
+    /// terminal: the boxes are the windows colour (the background's when none is chosen), and everything drawn on
+    /// them comes from one ink — the "lines" colour (the cords' slot), or light / dark tones of the box when none is chosen.
     private static func terminalPalette() -> WindowPalette? {
-        let k = key(.background) + "+" + key(.cables)
+        let k = key(.background) + "+" + key(.windows) + "+" + key(.cables)
         if let p = paletteCache[k] { return p }
-        let bgC = components(.background), lineC = components(.cables)
+        let bgC = components(.windows) ?? components(.background), lineC = components(.cables)
         guard bgC != nil || lineC != nil else { paletteCache[k] = .some(nil); return nil }
         func parts(_ c: Color) -> [Double] {
             let v = Theme.rgbValue(c)
@@ -181,8 +181,8 @@ struct ColourMenu: View {
                     }
                 }
             }
-            // hud: one phosphor colours everything; terminal: the boxes take the background's colour
-            ForEach(model.skin == 2 ? [] : CustomColours.Slot.allCases.filter { !(model.skin == 1 && $0 == .windows) }, id: \.self) { slot in
+            // hud: one phosphor colours everything; terminal: the boxes take the windows colour (the background's when none)
+            ForEach(model.skin == 2 ? [] : CustomColours.Slot.allCases, id: \.self) { slot in
                 HStack {
                     Text(model.skin == 1 && slot == .cables ? "lines" : slot.title).font(Theme.mono).foregroundStyle(Theme.text)
                     Spacer()

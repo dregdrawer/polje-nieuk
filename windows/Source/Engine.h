@@ -254,6 +254,7 @@ public:
     std::array<float, kReadoutCount> readouts {};
     std::vector<std::vector<float>> outputs;   // one kMaxBlock buffer per outlet
     std::vector<float> outLevel;               // UI: activity per outlet
+    std::vector<float> outFlash;               // UI: the same with a ~25 ms fall (gate / clock outlets blink)
     std::atomic<bool> bypassed { false };
     float bypassMix = 0;
     std::vector<int> routing;
@@ -370,7 +371,7 @@ struct PatchGroup {
     std::vector<juce::String> members;
 };
 struct Patch {
-    static constexpr int currentVersion = 15;
+    static constexpr int currentVersion = 16;
     int version = currentVersion;
     std::vector<PatchNode> nodes;
     std::vector<PatchCable> cables;

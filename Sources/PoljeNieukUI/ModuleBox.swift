@@ -416,12 +416,12 @@ struct ModuleBox: View {
                 // only when a dot turns on or off (checked 10 times a second)
                 var h = 0
                 for (j, k) in outs.enumerated() where k < spec.outputs.count {
-                    LiveSig.mix(&h, gate[j] ? (dsp.outLevel[k] * 4 > 0.1 ? 1 : 0) : LiveSig.q(min(max(dsp.outLevel[k] * 4, 0), 1), 4))
+                    LiveSig.mix(&h, gate[j] ? (dsp.outFlash[k] * 4 > 0.1 ? 1 : 0) : LiveSig.q(min(max(dsp.outLevel[k] * 4, 0), 1), 4))
                 }
                 return h
             }, every: 2) { ctx, _ in
                 for (j, k) in outs.enumerated() where k < spec.outputs.count {
-                    let lv = dsp.outLevel[k]
+                    let lv = gate[j] ? dsp.outFlash[k] : dsp.outLevel[k]
                     // same steps as the redraw check: on / off for gates, 5 brightness steps otherwise
                     let a: CGFloat = !lv.isFinite ? 0 : gate[j] ? (lv * 4 > 0.1 ? 1 : 0) : CGFloat((min(max(lv * 4, 0), 1) * 4).rounded() / 4)
                     let lit = a > 0.02

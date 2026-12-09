@@ -407,7 +407,7 @@ public enum ModuleRegistry {
                             ParamSpec("note", "frequency", -48, 48, 0, unit: "st"),
                             ParamSpec("fine", "fine", -100, 100, 0, unit: "ct"),
                             ParamSpec("attack", "attack", 0, 2000, 0, unit: "ms", curve: .cubic),
-                            ParamSpec("decay", "decay (0 = drone)", 0, 4000, 0, unit: "ms", curve: .cubic),
+                            ParamSpec("decay", "decay (0 = drone)", 0, 4000, 1000, unit: "ms", curve: .cubic),
                             ParamSpec("level", "level", 0, 1.5, 0.8, unit: "%")],
                    factory: { WavetableNode(spec: $0, sampleRate: $1) }),
 

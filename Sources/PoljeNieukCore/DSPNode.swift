@@ -173,6 +173,8 @@ open class DSPNode {
         inVoices.initialize(repeating: 1, count: max(spec.inputs.count, 1))
         outLevel = .allocate(capacity: max(spec.outputs.count, 1))
         outLevel.initialize(repeating: 0, count: max(spec.outputs.count, 1))
+        outFlash = .allocate(capacity: max(spec.outputs.count, 1))
+        outFlash.initialize(repeating: 0, count: max(spec.outputs.count, 1))
     }
 
     deinit {
@@ -183,7 +185,7 @@ open class DSPNode {
         readouts.deallocate()
         autoLane.deallocate(); autoOn.deallocate(); autoHold.deallocate()
         outputs.forEach { $0.deallocate() }
-        outLevel.deallocate()
+        outLevel.deallocate(); outFlash.deallocate()
         outVoices.deallocate(); inVoices.deallocate()
     }
 
@@ -227,6 +229,8 @@ open class DSPNode {
 
     /// UI: activity per outlet — block peak with a ~250 ms fall, so short clock / gate pulses still show.
     public let outLevel: UnsafeMutablePointer<Float>
+    /// UI: the same with a ~25 ms fall, for gate / clock outlets — each pulse of a fast clock blinks on its own.
+    public let outFlash: UnsafeMutablePointer<Float>
 
     /// How many NaN / inf samples the graph's safety net has had to remove from this module's outputs.
     public internal(set) var nonFinite = 0

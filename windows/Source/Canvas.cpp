@@ -159,7 +159,7 @@ std::vector<LivePart> Canvas::partsFor(Item& it) {
     if (!n.collapsed) {
         for (auto& [i, r] : geo.rows()) {
             if (!it.liveRows.count(i)) continue;
-            auto ps = spec->params[size_t(i)];
+            auto ps = model.rowSpec(n, *spec, i);
             bool automated = model.isAutomated(n, i, *spec);
             float base = model.value(n, i, *spec);
             int idx = i;
@@ -211,7 +211,7 @@ std::vector<LivePart> Canvas::partsFor(Item& it) {
             for (size_t j = 0; j < outs.size(); ++j) {
                 int k = outs[j];
                 if (k >= nOut) continue;
-                float lv = d->outLevel[size_t(k)];
+                float lv = gate[j] ? d->outFlash[size_t(k)] : d->outLevel[size_t(k)];   // gates: a quick fall, so each pulse blinks
                 LiveSig::mix(h, gate[j] ? (lv * 4 > 0.1f ? 1 : 0) : LiveSig::q(std::clamp(lv * 4, 0.0f, 1.0f), 4));
             }
             return h;
@@ -221,7 +221,7 @@ std::vector<LivePart> Canvas::partsFor(Item& it) {
             for (size_t j = 0; j < outs.size(); ++j) {
                 int k = outs[j];
                 if (k >= nOut) continue;
-                float lv = d->outLevel[size_t(k)];
+                float lv = gate[j] ? d->outFlash[size_t(k)] : d->outLevel[size_t(k)];   // gates: a quick fall, so each pulse blinks
                 float a = !std::isfinite(lv) ? 0 : gate[j] ? (lv * 4 > 0.1f ? 1.0f : 0.0f) : std::round(std::clamp(lv * 4, 0.0f, 1.0f) * 4) / 4;
                 float x = rowOutlets ? 8 + 8 + 5 * 5.45f + 14 : w - 10 - textWidth(names[j], 9) - 8;
                 Rect r(x - 3, ys[j] - 3, 6, 6);

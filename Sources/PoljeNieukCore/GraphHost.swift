@@ -92,6 +92,7 @@ final class CompiledGraph {
             if let ms = node.midiSender { ms.run(node, channel: Int(node.params[node.midiOutParam].rounded()) - 1, frames: frames, ctx: ctx) }
             // Safety net: a module that blows up can't poison the rest of the patch (or crash the UI).
             let fall = expf(-Float(frames) / (0.25 * Float(ctx.sampleRate)))   // ~250 ms fall
+            let quick = expf(-Float(frames) / (0.025 * Float(ctx.sampleRate)))  // ~25 ms: gates blink
             for (k, out) in node.outputs.enumerated() {
                 var pk: Float = 0
                 for v in 0..<node.outVoices[k] {
@@ -102,6 +103,7 @@ final class CompiledGraph {
                     }
                 }
                 node.outLevel[k] = max(pk, node.outLevel[k] * fall)
+                node.outFlash[k] = max(pk, node.outFlash[k] * quick)
             }
         }
     }

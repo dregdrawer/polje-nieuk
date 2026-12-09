@@ -751,16 +751,27 @@ public enum DividerLayout {
         for k in 1...outputs { p.append(.choice("d\(k)", "out \(k)", ratioNames, def: ratioIndex(defaults[k - 1]))) }
         return p
     }
-    /// Per outlet: faster (× the clock) or slower (÷ the clock).
-    public static let multipliers = [16, 12, 8, 6, 4, 3, 2]
-    public static let ratioNames = multipliers.map { "×\($0)" } + ["×1"] + (2...64).map { "÷\($0)" }
+    /// Per outlet: faster (× the clock) or slower (÷ the clock) — the steps of Pamela's New Workout, ×48 … ÷48.
+    public static let multipliers = [48, 32, 24, 16, 12, 8, 6, 4, 3, 2]
+    public static let divisors = Array(2...16) + [24, 32, 48]
+    public static let ratioNames = multipliers.map { "×\($0)" } + ["×1"] + divisors.map { "÷\($0)" }
     /// Ratio as a signed count: +n = ÷n (1 = the clock itself), −m = ×m.
     @inline(__always) public static func ratio(_ v: Float) -> Int {
         let i = clampIndex(v, ratioNames.count)
-        return i < multipliers.count ? -multipliers[i] : i - multipliers.count + 1
+        return i < multipliers.count ? -multipliers[i] : i == multipliers.count ? 1 : divisors[i - multipliers.count - 1]
     }
+    /// The list entry for a ratio (the nearest one when it isn't in the list).
     public static func ratioIndex(_ r: Int) -> Int {
-        r < 0 ? (multipliers.firstIndex(of: -r) ?? multipliers.count) : multipliers.count + max(r, 1) - 1
+        func nearest(_ a: [Int], _ v: Int) -> Int { a.indices.min { abs(a[$0] - v) < abs(a[$1] - v) } ?? 0 }
+        if r < -1 { return nearest(multipliers, -r) }
+        if r <= 1 { return multipliers.count }
+        return multipliers.count + 1 + nearest(divisors, r)
+    }
+    /// The ratio an entry of the list before v16 (×16 … ×2, ×1, ÷2 … ÷64) stood for.
+    public static func ratioBefore16(_ v: Float) -> Int {
+        let old = [16, 12, 8, 6, 4, 3, 2]
+        let i = clampIndex(v, old.count + 64)
+        return i < old.count ? -old[i] : i - old.count + 1
     }
     static let defaults = [-4, -2, 1, 2, 3, 4, 8, 16]
 }

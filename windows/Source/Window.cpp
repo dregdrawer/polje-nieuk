@@ -676,11 +676,10 @@ public:
         addChildComponent(selector);
         setSize(250, base());
     }
-    // the rows: the colour slots this skin offers (hud: the phosphor instead; terminal: no windows slot - the boxes take
-    // the background's colour), then the contrast, the picture and reset
+    // the rows: the colour slots this skin offers (hud: the phosphor instead; terminal: the windows colour fills the boxes,
+    // the background's when none), then the contrast, the picture and reset
     std::vector<int> slots() const {
         if (Theme::skin == 2) return { phosphorSlot };
-        if (Theme::textMode()) return { CustomColours::background, CustomColours::cables };
         return { CustomColours::background, CustomColours::windows, CustomColours::cables };
     }
     float rowY(int k) const { return 40 + float(k) * 24; }

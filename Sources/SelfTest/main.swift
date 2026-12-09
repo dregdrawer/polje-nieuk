@@ -1186,6 +1186,13 @@ do {
     let md = oldDiv.migrated().nodes[0].params
     check(DividerLayout.ratioNames[Int(md["d3"]!)] == "÷7" && DividerLayout.ratioNames[Int(md["d1"]!)] == "×1" && DividerLayout.ratioNames[Int(md["d8"]!)] == "÷8",
           "older patches keep their divisions (÷7 stays ÷7, untouched outlets keep ÷1 … ÷8)")
+    var v15 = Patch(); v15.version = 15
+    v15.nodes = [PatchNode(kind: "div", x: 0, y: 0, params: ["d1": 0, "d2": 70, "d3": 12, "d4": 7])]
+    let m15 = v15.migrated().nodes[0].params
+    let n15 = (1...4).map { DividerLayout.ratioNames[Int(m15["d\($0)"]!)] }
+    check(n15 == ["×16", "÷48", "÷6", "×1"], "v15 div ratios move to the ×48 … ÷48 list (×16, ÷64 → ÷48, ÷6, ×1: \(n15))")
+    let (_, x48) = runSource("div", params: ["base": Float(DividerLayout.baseNames.firstIndex(of: "1/4")!), "d1": Float(DividerLayout.ratioIndex(-48))], seconds: 1)
+    check(onsets(x48[0]) >= 90, "×48 of 1/4 at 120 BPM pulses \(onsets(x48[0])) times in 1 s (expected ~96)")
     let (_, appX) = runSource("div", params: ["base": Float(DividerLayout.baseNames.firstIndex(of: "1/4")!)], seconds: 4)
     check(onsets(appX[0]) == 32 && onsets(appX[1]) == 16 && onsets(appX[2]) == 8, "on the app clock the defaults ×4 ×2 ×1 give \(onsets(appX[0])), \(onsets(appX[1])), \(onsets(appX[2])) pulses in 4 s at 1/4 (expected 32, 16, 8)")
     let (_, appClk) = runSource("div", params: ["base": Float(DividerLayout.baseNames.firstIndex(of: "1/4")!), "d1": Float(DividerLayout.ratioIndex(1)), "d2": Float(DividerLayout.ratioIndex(2))], seconds: 4)

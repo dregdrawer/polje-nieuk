@@ -367,10 +367,12 @@ class DividerNode : public DSPNode {
 public:
     using DSPNode::DSPNode;
     static double baseBeats(float v) { int i = clampIndex(v, 17); return i == 0 ? 0.0625 : Divisions::beats(float(i - 1)); }
+    /// the steps of Pamela's New Workout: x48 ... x2, x1, /2 ... /16, /24, /32, /48 (+n = /n, -m = xm)
     static int ratio(float v) {
-        static const int mult[] = { 16, 12, 8, 6, 4, 3, 2 };
-        int i = clampIndex(v, 7 + 64);
-        return i < 7 ? -mult[i] : i - 7 + 1;
+        static const int mult[] = { 48, 32, 24, 16, 12, 8, 6, 4, 3, 2 };
+        static const int divs[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32, 48 };
+        int i = clampIndex(v, 10 + 1 + 18);
+        return i < 10 ? -mult[i] : i == 10 ? 1 : divs[i - 11];
     }
     void process(int frames, const float* const* in, uint64_t con, ProcessContext& ctx) override {
         bool hasClock = isConnected(con, 0), hasReset = isConnected(con, 1);

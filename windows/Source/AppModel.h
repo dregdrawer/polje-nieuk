@@ -265,6 +265,10 @@ public:
     void resetPad(const juce::String& id, int k);
     void copyBuffer(const juce::String& src, const juce::String& dst);
     juce::String label(const PatchNode& n) const;
+    /// mix / smix: channel k's level and pan rows carry the name of what plays into it (the instrument at the
+    /// start of the chain, followed back through effects); other rows as they are
+    ParamSpec rowSpec(const PatchNode& n, const ModuleSpec& spec, int i) const;
+    std::optional<juce::String> sourceName(const juce::String& into, const std::vector<int>& ports) const;
     void audition(const juce::String& id, double x);
 
     // browser folders

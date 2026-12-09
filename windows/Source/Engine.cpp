@@ -153,6 +153,7 @@ DSPNode::DSPNode(const ModuleSpec& s, double sr)
     outVoices.assign(std::max<size_t>(s.outputs.size(), 1), 1);
     inVoices.assign(std::max<size_t>(s.inputs.size(), 1), 1);
     outLevel.assign(std::max<size_t>(s.outputs.size(), 1), 0.0f);
+    outFlash.assign(std::max<size_t>(s.outputs.size(), 1), 0.0f);
     routing = s.bypassRouting();
     midiOutParam = s.paramIndex("midiout");
     if (midiOutParam >= 0) midiSender = std::make_shared<MIDINoteSender>(s);
@@ -580,6 +581,28 @@ Patch Patch::migrated() const {
                 n.params[key] = float(divRatioIndex(v));
             }
         }
+    if (version < 16)   // wave's decay starts at 1000 ms; older waves left at the old default (0) stay drones
+        for (auto& n : p.nodes) if (n.kind == "wave" && !n.params.count("decay")) n.params["decay"] = 0;
+    if (version < 16)   // div's ratios became Pamela's New Workout steps, x48 ... /48: each outlet keeps its ratio (or the nearest)
+        for (auto& n : p.nodes) {
+            if (n.kind != "div") continue;
+            static const int oldMult[] = { 16, 12, 8, 6, 4, 3, 2 };
+            static const int mult[] = { 48, 32, 24, 16, 12, 8, 6, 4, 3, 2 };
+            static const int divs[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32, 48 };
+            auto nearest = [](const int* a, int count, int v) {
+                int best = 0;
+                for (int i = 1; i < count; ++i) if (std::abs(a[i] - v) < std::abs(a[best] - v)) best = i;
+                return best;
+            };
+            for (int k = 1; k <= 8; ++k) {
+                auto key = "d" + std::to_string(k);
+                if (!n.params.count(key)) continue;
+                float f = n.params[key];
+                int i = std::isfinite(f) ? std::clamp(int(std::round(f)), 0, 7 + 64 - 1) : 7;
+                int r = i < 7 ? -oldMult[i] : i - 7 + 1;
+                n.params[key] = float(r < -1 ? nearest(mult, 10, -r) : r <= 1 ? 10 : 11 + nearest(divs, 18, r));
+            }
+        }
     return p;
 }
 
@@ -708,6 +731,7 @@ public:
                 if (target == 1) std::fill(node.outVoices.begin(), node.outVoices.end(), 1);
             }
             if (node.midiSender) node.midiSender->run(node, int(std::round(node.params[size_t(node.midiOutParam)])) - 1, frames, ctx);
+            float quick = std::exp(-float(frames) / (0.025f * float(ctx.sampleRate)));   // gates blink
             float fall = std::exp(-float(frames) / (0.25f * float(ctx.sampleRate)));
             for (size_t k = 0; k < node.outputs.size(); ++k) {
                 float pk = 0;
@@ -720,6 +744,7 @@ public:
                     }
                 }
                 node.outLevel[k] = std::max(pk, node.outLevel[k] * fall);
+                node.outFlash[k] = std::max(pk, node.outFlash[k] * quick);
             }
         }
     }

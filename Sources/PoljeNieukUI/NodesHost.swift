@@ -500,7 +500,7 @@ private enum Region: Equatable {
         if let d = geo.display, let display = item.display { list += display.parts(d) }
         if !n.collapsed {
             for (i, r) in geo.rows where item.liveRows.contains(i) {
-                let ps = spec.params[i]
+                let ps = m.rowSpec(n, spec, i)
                 let automated = m.isAutomated(n, i, spec)
                 list.append(LivePart(key: "row\(i)", rect: r, every: 2, dimmed: n.bypassed, signature: {
                     guard let d = m.node(id) else { return 0 }
@@ -542,13 +542,13 @@ private enum Region: Equatable {
                 guard let dsp = m.node(id) else { return 0 }
                 var h = 0
                 for (j, k) in outs.enumerated() where k < spec.outputs.count {
-                    LiveSig.mix(&h, gate[j] ? (dsp.outLevel[k] * 4 > 0.1 ? 1 : 0) : LiveSig.q(min(max(dsp.outLevel[k] * 4, 0), 1), 4))
+                    LiveSig.mix(&h, gate[j] ? (dsp.outFlash[k] * 4 > 0.1 ? 1 : 0) : LiveSig.q(min(max(dsp.outLevel[k] * 4, 0), 1), 4))
                 }
                 return h
             }) { ctx, _ in
                 guard let dsp = m.node(id) else { return }
                 for (j, k) in outs.enumerated() where k < spec.outputs.count {
-                    let lv = dsp.outLevel[k]
+                    let lv = gate[j] ? dsp.outFlash[k] : dsp.outLevel[k]
                     let a: CGFloat = !lv.isFinite ? 0 : gate[j] ? (lv * 4 > 0.1 ? 1 : 0) : CGFloat((min(max(lv * 4, 0), 1) * 4).rounded() / 4)
                     let x = rowOutlets ? 8 + 8 + 5 * 5.45 + 14 : w - 10 - textWidth(names[j], size: 9) - 8
                     let r = CGRect(x: x - 3, y: ys[j] - 3, width: 6, height: 6)

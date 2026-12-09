@@ -77,7 +77,7 @@ public struct PatchGroup: Codable, Equatable, Identifiable, Sendable {
 }
 
 public struct Patch: Codable, Equatable, Sendable {
-    public static let currentVersion = 15
+    public static let currentVersion = 16
     public var version: Int = Patch.currentVersion
     public var nodes: [PatchNode] = []
     public var cables: [PatchCable] = []
@@ -250,7 +250,20 @@ public extension Patch {
                 for k in 1...DividerLayout.outputs {
                     let old = p.nodes[i].params["d\(k)"] ?? Float(k)
                     let n = old.isFinite ? min(max(Int(old.rounded()), 1), 64) : k
-                    p.nodes[i].params["d\(k)"] = Float(DividerLayout.ratioIndex(n))
+                    p.nodes[i].params["d\(k)"] = Float(6 + n)   // its place in the list v9 … v15 had
+                }
+            }
+        }
+        if version < 16 {
+            // v16: wave's decay starts at 1000 ms; older waves left at the old default (0) stay drones
+            for i in p.nodes.indices where p.nodes[i].kind == "wave" && p.nodes[i].params["decay"] == nil {
+                p.nodes[i].params["decay"] = 0
+            }
+            // v16: div's ratios became Pamela's New Workout steps, ×48 … ÷48: each outlet keeps its ratio (or the nearest)
+            for i in p.nodes.indices where p.nodes[i].kind == "div" {
+                for k in 1...DividerLayout.outputs {
+                    guard let old = p.nodes[i].params["d\(k)"] else { continue }
+                    p.nodes[i].params["d\(k)"] = Float(DividerLayout.ratioIndex(DividerLayout.ratioBefore16(old)))
                 }
             }
         }

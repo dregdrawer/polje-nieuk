@@ -285,7 +285,7 @@ struct LivePart {
                 portRows(g, geo, model: model)
                 for (i, r) in geo.triggers { trigger(g, r, spec.params[i], lit: model.triggerLit(node, spec, i)) }
                 for (i, r) in geo.rows where !liveRows.contains(i) {
-                    let ps = spec.params[i]
+                    let ps = model.rowSpec(node, spec, i)      // mixers: rows named after what plays into them
                     paramRow(g, r, ps, value: model.value(node, i, spec))
                 }
             }

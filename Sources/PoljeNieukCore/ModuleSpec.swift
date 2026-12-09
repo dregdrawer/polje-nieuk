@@ -12,7 +12,7 @@ public enum ParamCurve: Sendable { case linear, exponential, cubic }
 
 public struct ParamSpec: Sendable {
     public let key: String
-    public let name: String
+    public var name: String
     public let min: Float
     public let max: Float
     public let def: Float
