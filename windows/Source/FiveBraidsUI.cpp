@@ -31,8 +31,8 @@ struct Geo {
 };
 
 Geo geo(Rect r0) {
-    // narrow: a gutter down each side for the voices' own ports and their numbers
-    Rect r = r0.getWidth() < 520 ? r0.reduced(BoxLayout::fiveBraidsGutter, 0) : r0;
+    // a gutter down each side for the voices' own ports and their numbers
+    Rect r = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
     Geo g; g.main = r;
     bool sideBySide = false;
     // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
@@ -219,13 +219,11 @@ public:
         Rect r(0, 0, size.x, size.y);
         auto ge = geo(r);
         float x0 = ge.main.getX();
-        if (r.getWidth() < 520) {
-            // the voices' own inlets (left) and outlets (right), beside the faders: just their numbers
-            for (int k = 0; k < L::voices; ++k) {
-                float y = BoxLayout::fiveBraidsPortY(k);
-                g.textLeft(juce::String(k + 1), { 0, y }, 8, Theme::comment());
-                g.textRight(juce::String(k + 1), { r.getRight(), y }, 8, Theme::comment());
-            }
+        // the voices' own inlets (left) and outlets (right), beside the faders: just their numbers
+        for (int k = 0; k < L::voices; ++k) {
+            float y = BoxLayout::fiveBraidsPortY(k);
+            g.textLeft(juce::String(k + 1), { 0, y }, 8, Theme::comment());
+            g.textRight(juce::String(k + 1), { r.getRight(), y }, 8, Theme::comment());
         }
         float pw = x0 + textWidth("playing", 9);
         g.textLeft("playing", { x0, headH / 2 - 3 }, 9, Theme::dim());

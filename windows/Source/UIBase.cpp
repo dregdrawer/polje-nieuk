@@ -621,8 +621,8 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
     return r;
 }
 
-bool fiveBraidsCompact(const PatchNode& n) { return n.kind == "fivebraids" && !n.collapsed && width(n) - 20 < 520; }
-float fiveBraidsPortY(int k) { return 22 + 28 + 4 + float(k) * portRow + portRow / 2; }
+bool fiveBraidsCompact(const PatchNode& n) { return n.kind == "fivebraids" && !n.collapsed; }
+float fiveBraidsPortY(int k) { return float(k) * portRow + portRow / 2 - 3; }   // straight on under pitch / trig, L / R
 
 int portRows(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) {
     auto p = ports(n, s, hw);

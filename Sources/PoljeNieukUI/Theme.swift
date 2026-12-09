@@ -607,12 +607,13 @@ enum BoxLayout {
             + (rows > 0 ? CGFloat(rows) * row + 4 : 0) + 4
     }
 
-    /// five braids, narrow (no side panel): the voices' own ins and outs sit beside the faders, in the display's
-    /// gutters, instead of five more port rows
-    static func fiveBraidsCompact(_ node: PatchNode) -> Bool { node.kind == "fivebraids" && !node.collapsed && width(node) - 20 < 520 }
+    /// five braids: the voices' own ins and outs sit beside the faders, in the display's gutters, instead of five
+    /// more port rows (at every size: the rows only left a gap above the display)
+    static func fiveBraidsCompact(_ node: PatchNode) -> Bool { node.kind == "fivebraids" && !node.collapsed }
     static let fiveBraidsGutter: CGFloat = 14
-    /// voice k's port, from the display's top: level with the faders
-    static func fiveBraidsPortY(_ k: Int) -> CGFloat { 22 + 28 + 4 + CGFloat(k) * portRow + portRow / 2 }
+    /// voice k's port, from the display's top: straight on under pitch / trig and L / R, one port row apart, the
+    /// display starting beside them
+    static func fiveBraidsPortY(_ k: Int) -> CGFloat { CGFloat(k) * portRow + portRow / 2 - 3 }
 
     /// tape: port i's height down the deck (from the display's top), inlets on the left, outlets on the right.
     static func tapePortY(_ i: Int) -> CGFloat { 14 + CGFloat(i) * 18 }
