@@ -7,8 +7,38 @@ public struct PoljeNieukRootView: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var confirmNew = false
+    /// New / Open waiting on "Save changes?" (and, when that becomes Save As, on the save panel)
+    @State private var pending: FileCommand?
+    @State private var askSave = false
+    @State private var afterSaveAs: FileCommand?
 
     public init() {}
+
+    /// The file menu's commands (and ⌘S / ⇧⌘S / ⌘O).
+    private func file(_ c: FileCommand) {
+        switch c {
+        case .new, .open:
+            model.barMenu = nil
+            if model.hasUnsavedChanges { pending = c; askSave = true } else { run(c) }
+        case .save:
+            if !model.save() { saveAs() }
+        case .saveAs:
+            saveAs()
+        }
+    }
+
+    private func saveAs(then next: FileCommand? = nil) {
+        model.storeAllPluginStates()
+        afterSaveAs = next
+        exporting = true
+    }
+
+    private func run(_ c: FileCommand) {
+        // after a dialog closes: a panel asked for in the same moment doesn't open
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if c == .new { confirmNew = true } else if c == .open { importing = true }
+        }
+    }
 
     public var body: some View {
         // In a GeometryReader: it takes the window's size without measuring what's inside, so a change to the
@@ -23,8 +53,7 @@ public struct PoljeNieukRootView: View {
             // its own view, redrawn only when something it shows changes: as part of this one it was rebuilt
             // (all four layouts, every module in the add menu) and the whole window re-measured on every
             // change to the patch — ~30 ms per step of a slider on a big patch
-            TopBar(model: model, state: BarState(model), exporting: $exporting, importing: $importing,
-                   confirmNew: $confirmNew)
+            TopBar(model: model, state: BarState(model), file: file)
                 .equatable()
                 .menuFrame("bar")                    // its own buttons open / switch / close its menus
                 .zIndex(1)                           // its dropdowns hang over the canvas
@@ -68,16 +97,35 @@ public struct PoljeNieukRootView: View {
         .tint(Theme.selected)
         .onAppear { model.startAudio() }
         .fileExporter(isPresented: $exporting, document: exporting ? PatchFile(patch: model.patch) : nil,   // only when saving: a new copy on every change re-measured the window
-                      contentType: .json, defaultFilename: "My Patch") { _ in }
+                      contentType: .json, defaultFilename: model.fileName ?? "My Patch") { result in
+            let next = afterSaveAs
+            afterSaveAs = nil
+            guard case .success(let url) = result else { return }
+            model.savedAs(url)
+            if let next { run(next) }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             guard case .success(let url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Patch.self, from: data) {
-                model.load(p.migrated())
-            } else {
-                model.audioError = "Couldn't read that patch file."
+            _ = model.open(url)
+        }
+        .alert("Save changes to “\(model.fileName ?? "Untitled")”?", isPresented: $askSave) {
+            Button("Save") {
+                guard let c = pending else { return }
+                if model.save() { run(c) } else { saveAs(then: c) }
             }
+            Button("Don't Save", role: .destructive) { if let c = pending { run(c) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your changes will be lost if you don't save them.")
+        }
+        .background {
+            // ⌘S, ⇧⌘S, ⌘O
+            ZStack {
+                Button("") { file(.save) }.keyboardShortcut("s")
+                Button("") { file(.saveAs) }.keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("") { file(.open) }.keyboardShortcut("o")
+            }
+            .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
         .background(
             Color.clear.fileImporter(isPresented: Binding(get: { model.audioImportTarget != nil },
@@ -95,10 +143,10 @@ public struct PoljeNieukRootView: View {
             }
         )
         .confirmationDialog("Clear the canvas?", isPresented: $confirmNew) {
-            Button(model.hasUserDefault ? "New patch (your default)" : "New patch", role: .destructive) { model.newPatch() }
-            Button("Empty canvas", role: .destructive) { model.load(Patch()) }
+            Button(model.hasUserDefault ? "New patch (your default)" : "New patch", role: .destructive) { model.startUntitled(model.newPatchContents()) }
+            Button("Empty canvas", role: .destructive) { model.startUntitled(Patch()) }
             if model.hasUserDefault {
-                Button("Built-in starter", role: .destructive) { model.load(DefaultPatch.builtIn()) }
+                Button("Built-in starter", role: .destructive) { model.startUntitled(DefaultPatch.builtIn()) }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -223,6 +271,8 @@ struct TempoField: View {
 }
 
 /// What the top bar shows. The bar redraws only when this changes (not on every change to the patch).
+enum FileCommand { case new, open, save, saveAs }
+
 struct BarState: Equatable {
     var running, lightScheme, helpMode, selectMode, showFiles, hideCables, showMap, hasUserDefault: Bool
     var canUndo, canRedo, allCollapsed, groupsSelected, cableSelected: Bool
@@ -234,6 +284,7 @@ struct BarState: Equatable {
     var sections: [String]
     var typeHighlights: Set<String>
     var barMenu: String?
+    var fileName: String?
     /// colours / skin: the bar is drawn in them too (it kept the old colour when only they changed)
     var look: String
     @MainActor init(_ m: AppModel) {
@@ -253,6 +304,7 @@ struct BarState: Equatable {
         sections = ModuleRegistry.categories.filter { present.contains($0) }
         typeHighlights = m.typeHighlights
         barMenu = m.barMenu
+        fileName = m.fileName
     }
 }
 
@@ -260,9 +312,7 @@ struct BarState: Equatable {
 struct TopBar: View, Equatable {
     let model: AppModel        // not observed: it redraws when `state` changes
     let state: BarState
-    @Binding var exporting: Bool
-    @Binding var importing: Bool
-    @Binding var confirmNew: Bool
+    let file: (FileCommand) -> Void
 
     nonisolated static func == (a: TopBar, b: TopBar) -> Bool { a.state == b.state }
 
@@ -513,9 +563,10 @@ struct TopBar: View, Equatable {
             .helpTopic(model, "tb-view", "view", "How the patch is shown: hide the cables, the skin (classic; terminal; hud, a CRT screen in a phosphor colour you pick), colours, tidy, fold all boxes, frame every box of a type (highlight by type), reset the zoom.")
 
             barMenu("file", alignRight: true, items: {
-                [MenuItem(title: "New…", action: { confirmNew = true }),
-                 MenuItem(title: "Open…", action: { importing = true }),
-                 MenuItem(title: "Save As…", action: { model.storeAllPluginStates(); exporting = true }),
+                [MenuItem(title: "New…", action: { file(.new) }),
+                 MenuItem(title: "Open…", action: { file(.open) }),
+                 MenuItem(title: state.fileName.map { "Save “\($0)”" } ?? "Save", action: { file(.save) }),
+                 MenuItem(title: "Save As…", action: { file(.saveAs) }),
                  .divider,
                  MenuItem(title: "Set as default", action: { model.setAsDefault() }),
                  MenuItem(title: "Reset default", enabled: state.hasUserDefault, action: { model.resetDefault() })]

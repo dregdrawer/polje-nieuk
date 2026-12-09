@@ -395,7 +395,7 @@ public enum ModuleRegistry {
         ModuleSpec(kind: "fivebraids", name: "five braids", category: "Instruments",
                    summary: "Five macro-oscillator voices sharing one of 19 algorithms: a scale, glide and 32 chords; one set of faders plays a setting across all five",
                    aliases: ["braids", "five", "drone", "chord", "chords", "poly", "oscillator", "voices", "pad", "macro", "scale"],
-                   inputs: ["pitch", "trig"], outputs: ["L", "R"],
+                   inputs: FiveBraidsLayout.inputs, outputs: FiveBraidsLayout.outputs,
                    params: FiveBraidsLayout.params(),
                    factory: { FiveBraidsNode(spec: $0, sampleRate: $1) }),
         ModuleSpec(kind: "wave", name: "wave", category: "Instruments",

@@ -409,6 +409,7 @@ public final class AppModel: ObservableObject {
         host.load(patch)
         restoreFolders()
         restoreBuffers()
+        restoreFile()
         bufferTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.watchBuffers() }
         }
@@ -1365,6 +1366,27 @@ public final class AppModel: ObservableObject {
         host.node(id)?.base[index] = 1
     }
 
+    /// A box's trigger button clicked. five braids: its 1–5 switch the voice off / on (on again plays it).
+    func pressTrigger(_ id: UUID, _ index: Int) {
+        if let n = patch.nodes.first(where: { $0.id == id }), n.kind == "fivebraids", let spec = ModuleRegistry.spec(n.kind) {
+            let k = index - FiveBraidsLayout.trigIndex(0), oi = FiveBraidsLayout.onIndex(k)
+            guard k >= 0, k < FiveBraidsLayout.voices, oi < spec.params.count else { fire(id, index); return }
+            let on = value(n, oi, spec) > 0.5
+            setParam(id, oi, on ? 0 : 1)
+            if !on { fire(id, index) }
+            scheduleAutosave()
+            return
+        }
+        fire(id, index)
+    }
+
+    /// Whether a trigger button shows lit / unlit (five braids' voice switches); nil: an ordinary trigger.
+    func triggerLit(_ node: PatchNode, _ spec: ModuleSpec, _ index: Int) -> Bool? {
+        guard node.kind == "fivebraids" else { return nil }
+        let oi = FiveBraidsLayout.onIndex(index - FiveBraidsLayout.trigIndex(0))
+        return oi < spec.params.count ? value(node, oi, spec) > 0.5 : nil
+    }
+
     /// A parameter shows the modulation marker only for real modulation — a slider / knob patched into it
     /// is the same control as its own row, so the row itself moves instead.
     /// A fingerprint of what box `id` shows besides its own settings: its cables, selection, audio on / off.
@@ -1601,8 +1623,10 @@ public final class AppModel: ObservableObject {
     // MARK: Patch files
 
     /// New: a fresh copy of your default patch (its audio comes along), or the built-in starter.
-    func newPatch() {
-        guard let saved = PatchStore.loadUserDefault() else { load(DefaultPatch.builtIn()); return }
+    func newPatch() { load(newPatchContents()) }
+
+    func newPatchContents() -> Patch {
+        guard let saved = PatchStore.loadUserDefault() else { return DefaultPatch.builtIn() }
         let (p, map) = saved.withFreshIDs()
         let fm = FileManager.default, src = PatchStore.defaultAudioDirectory, dst = Self.samplesDirectory
         for (old, new) in map {
@@ -1613,7 +1637,7 @@ public final class AppModel: ObservableObject {
                 try? fm.copyItem(at: from, to: to)
             }
         }
-        load(p)
+        return p
     }
 
     @Published private(set) var hasUserDefault = PatchStore.hasUserDefault
@@ -1645,6 +1669,85 @@ public final class AppModel: ObservableObject {
     /// The audio files a box can own (buffer, rack pads and their names).
     private func audioFileNames(_ id: UUID) -> [String] {
         ["\(id.uuidString).caf"] + (0..<RackLayout.pads).flatMap { ["\(id.uuidString)-pad\($0).caf", "\(id.uuidString)-pad\($0).txt"] }
+    }
+
+    // MARK: The patch's own file (file → Save)
+
+    /// The file this patch was opened from / last saved to; nil while it's untitled. Kept across launches.
+    @Published private(set) var fileName: String?
+    private var fileURL: URL?
+    /// The patch as it was last opened or saved (nil: work that was never saved, e.g. unsaved at the last quit).
+    private var savedPatch: Patch?
+
+    var hasUnsavedChanges: Bool { savedPatch.map { $0 != patch } ?? true }
+
+    private func restoreFile() {
+        let d = UserDefaults.standard
+        if let b = d.data(forKey: "patchFile") {
+            var stale = false
+            if let url = try? URL(resolvingBookmarkData: b, bookmarkDataIsStale: &stale) { setFile(url) }
+        }
+        savedPatch = d.bool(forKey: "patchUnsaved") ? nil : patch
+    }
+
+    private func setFile(_ url: URL?) {
+        fileURL = url
+        fileName = url?.deletingPathExtension().lastPathComponent
+        let d = UserDefaults.standard
+        if let url {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let b = try? url.bookmarkData() { d.set(b, forKey: "patchFile") }
+        } else {
+            d.removeObject(forKey: "patchFile")
+        }
+    }
+
+    private func markSaved() {
+        savedPatch = patch
+        UserDefaults.standard.set(false, forKey: "patchUnsaved")
+    }
+
+    /// file → New…: a fresh, untitled patch.
+    func startUntitled(_ p: Patch) {
+        load(p)
+        setFile(nil)
+        markSaved()
+    }
+
+    /// file → Open…
+    func open(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Patch.self, from: data) else {
+            audioError = "Couldn't read that patch file."
+            return false
+        }
+        load(p.migrated())
+        setFile(url)
+        markSaved()
+        return true
+    }
+
+    /// file → Save: writes over the patch's own file. False when it has none yet (or it can't be written):
+    /// then it's Save As.
+    func save() -> Bool {
+        guard let url = fileURL else { return false }
+        storeAllPluginStates()
+        guard let data = try? PatchStore.encode(patch) else { return false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do { try data.write(to: url, options: .atomic) } catch {
+            do { try data.write(to: url) } catch { return false }      // some places (iPad's Files) refuse the swap
+        }
+        markSaved()
+        return true
+    }
+
+    /// After Save As: that file is the patch's own now.
+    func savedAs(_ url: URL) {
+        setFile(url)
+        markSaved()
     }
 
     func load(_ p: Patch) {
@@ -1979,6 +2082,7 @@ public final class AppModel: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let snapshot = self.withPluginStates(self.patch)
+                UserDefaults.standard.set(self.hasUnsavedChanges, forKey: "patchUnsaved")
                 DispatchQueue.global(qos: .utility).async { PatchStore.saveAutosave(snapshot) }
             }
         }

@@ -164,7 +164,7 @@ struct LivePart {
     var triggers: [(Int, CGRect)] {
         guard !node.collapsed else { return [] }
         let t = spec.params.indices.filter { spec.params[$0].isTrigger }
-        guard !t.isEmpty else { return [] }
+        guard !t.isEmpty, BoxLayout.hasTriggerRow(spec) else { return [] }
         let full = w - 16, gap: CGFloat = 4
         let bw = (full - gap * CGFloat(t.count - 1)) / CGFloat(t.count)
         return t.enumerated().map { k, i in (i, CGRect(x: 8 + CGFloat(k) * (bw + gap), y: paramsTop, width: bw, height: BoxLayout.row - 3)) }
@@ -283,7 +283,7 @@ struct LivePart {
                 collapsedRows(g, geo)
             } else {
                 portRows(g, geo, model: model)
-                for (i, r) in geo.triggers { trigger(g, r, spec.params[i]) }
+                for (i, r) in geo.triggers { trigger(g, r, spec.params[i], lit: model.triggerLit(node, spec, i)) }
                 for (i, r) in geo.rows where !liveRows.contains(i) {
                     let ps = spec.params[i]
                     paramRow(g, r, ps, value: model.value(node, i, spec))
@@ -425,7 +425,13 @@ struct LivePart {
         }
     }
 
-    static func trigger(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec) {
+    static func trigger(_ g: LiveGC, _ r: CGRect, _ ps: ParamSpec, lit: Bool? = nil) {
+        if let lit {        // a switch (five braids' voices): filled while on, faint while off
+            if lit { g.fill(Path(r), with: .color(Theme.text)) }
+            else { g.pixelFrame(r, pixels: 1, with: .color(Theme.faint)) }
+            g.draw(LiveText(ps.name, size: 9, color: lit ? Theme.inverse : Theme.dim, bold: lit), at: CGPoint(x: r.midX, y: r.midY))
+            return
+        }
         if Theme.code {     // a text button: [REC]
             g.draw(LiveText("[" + ps.name + "]", size: 9, color: ps.key == "rec" ? Theme.rec : Theme.function), at: CGPoint(x: r.midX, y: r.midY))
             return

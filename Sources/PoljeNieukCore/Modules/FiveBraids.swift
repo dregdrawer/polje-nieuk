@@ -16,6 +16,12 @@ public enum FiveBraidsLayout {
     public static func base(_ v: Int) -> Int { globals + v * perVoice }
     /// the five trigger buttons, after the voices
     public static func trigIndex(_ v: Int) -> Int { globals + voices * perVoice + v }
+    /// each voice on / off (the 1–5 buttons), stored after the triggers so older patches keep their slots
+    public static func onIndex(_ v: Int) -> Int { globals + voices * perVoice + voices + v }
+    /// the inlets: pitch, trig, then one pitch inlet per voice
+    public static let inputs = ["pitch", "trig"] + (1...voices).map { "pitch \($0)" }
+    /// the outlets: the stereo mix, then each voice on its own (patched: that voice leaves the mix)
+    public static let outputs = ["L", "R"] + (1...voices).map { "\($0)" }
     public static let notes = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
     public static let scaleNames = ["off (free)", "chromatic", "major", "minor", "dorian", "phrygian", "lydian",
                                     "mixolydian", "harm. minor", "major pent.", "minor pent.", "blues", "whole tone",
@@ -72,6 +78,7 @@ public enum FiveBraidsLayout {
             p.append(.integer("r\(n)", "\(n) rate ÷", 1, 32, 1))
         }
         for v in 0..<voices { p.append(.trigger("g\(v + 1)", "\(v + 1)")) }
+        for v in 0..<voices { p.append(.toggle("o\(v + 1)", "\(v + 1) on", true)) }
         return p
     }
 
@@ -95,7 +102,8 @@ public enum FiveBraidsLayout {
 }
 
 final class FiveBraidsNode: DSPNode {
-    // inputs: 0 pitch (0.1 = 1 octave: a chord on it gives each voice a note), 1 trig (every voice)
+    // inputs: 0 pitch (0.1 = 1 octave: a chord on it gives each voice a note), 1 trig (every voice),
+    // 2–6 each voice's own pitch, added to its note (an LFO for vibrato, a sequence for one voice)
     // readouts: 0–4 each voice's note (MIDI), 5–9 its loudness, 10–14 how many times it's been triggered
     private static let vowels: [[Float]] = [[730, 1090, 2440], [530, 1840, 2480], [270, 2290, 3010], [570, 840, 2410], [300, 870, 2240]]
     private static let ratios: [Float] = [0.5, 1, 1.5, 2, 3, 4, 5, 7]
@@ -124,6 +132,7 @@ final class FiveBraidsNode: DSPNode {
         var pluck = false
         var trigEdge = EdgeDetector()
         var count = 0
+        var on: Float = 1, onTarget: Float = 1      // switched off / on: faded over a few ms, no click
         // this block's settings
         var targetHz: Float = 110, timbre: Float = 0.5, colour: Float = 0.5, level: Float = 0.8
         var gl: Float = 0.7, gr: Float = 0.7, attack: Float = 0.001, decay: Float = 1, drone = true
@@ -295,7 +304,8 @@ final class FiveBraidsNode: DSPNode {
         if s.bits < 15.99 { let q = exp2f(s.bits); o = (o * q).rounded() / q }
         if s.rate > 1 { s.hold += 1; if s.hold >= s.rate { s.hold = 0; s.rh = o }; o = s.rh }
         let vca: Float = algo == 12 ? (s.stage != 0 ? 1 : max(e, 0)) : e
-        return o * vca * s.level * s.level
+        s.on += (s.onTarget - s.on) * 0.003
+        return o * vca * s.level * s.level * s.on
     }
 
     override func process(frames: Int, inputs: UnsafePointer<UnsafePointer<Float>>, connected: UInt64, ctx: ProcessContext) {
@@ -322,6 +332,7 @@ final class FiveBraidsNode: DSPNode {
                 note = L.note(k, freq: params[b], root: root, scale: scale, chord: chord, croot: croot, coct: coct,
                               cv: hasPitch ? cvSemitones(inputs[0][frames - 1]) : 0)
             }
+            if isConnected(connected, 2 + k) { note += cvSemitones(inputs[2 + k][frames - 1]) }
             note += params[b + 1]
             readouts[k] = note
             s.targetHz = 440 * exp2f((note - 69) / 12)
@@ -335,19 +346,26 @@ final class FiveBraidsNode: DSPNode {
             s.bits = params[b + 9]
             s.rate = max(Int(params[b + 10].rounded()), 1)
             if consumeTrigger(L.trigIndex(k)) { s.trig() }
+            s.onTarget = params[L.onIndex(k)] > 0.5 ? 1 : 0
         }
         let oL = outputs[0], oR = outputs[1]
         let trigIn = inputs[1]
+        // a voice whose own outlet is patched plays there (mono, before its pan) instead of in the L / R mix
+        let own = patchedOutputs >> 2
         for i in 0..<frames {
             if hasTrig && v[0].trigEdge.rising(trigIn[i]) { for s in v { s.trig() } }
             m += (master - m) * 0.001
             var l: Float = 0, r: Float = 0
-            for s in v { let o = tick(s); l += o * s.gl; r += o * s.gr }
             let g = m * m * 0.45
+            for (k, s) in v.enumerated() {
+                let o = tick(s)
+                if own & (1 << UInt64(k)) != 0 { outputs[2 + k][i] = tanhf(o * g * 1.4); continue }
+                l += o * s.gl; r += o * s.gr
+            }
             oL[i] = tanhf(l * g); oR[i] = tanhf(r * g)
         }
         for (k, s) in v.enumerated() {
-            readouts[5 + k] = (algo == 12 && s.stage != 0 ? 1 : s.env) * s.level
+            readouts[5 + k] = (algo == 12 && s.stage != 0 ? 1 : s.env) * s.level * s.onTarget
             readouts[10 + k] = Float(s.count % 1_000_000)
         }
     }

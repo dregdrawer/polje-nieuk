@@ -9,80 +9,84 @@ final class FiveBraidsDisplay: NativeDisplay {
     private typealias L = FiveBraidsLayout
     private func clampIndex(_ v: Float, _ n: Int) -> Int { v.isFinite ? min(max(Int(v.rounded()), 0), n - 1) : 0 }
 
-    private static let headH: CGFloat = 16, numH: CGFloat = 14, valH: CGFloat = 14
-    private static let volH: CGFloat = 6 + 44 + 14            // gap, the volume bar, its value
+    private static let headH: CGFloat = 22, numH: CGFloat = 28, valH: CGFloat = 16
+    private static let volH: CGFloat = 6 + 44 + 16            // gap, the volume bar, its value
+    private static let onH: CGFloat = 6 + 20                  // gap, the voice's on / off switch
     private static let rowH: CGFloat = 19                     // one setting: name and value, its bar under
     private static let allH: CGFloat = 8 + CGFloat(L.perVoice) * rowH
     private static let minBar: CGFloat = 90
-    private static let cellH: CGFloat = 16                    // side panel buttons
+    private static let cellH: CGFloat = 18                    // side panel buttons
     private static let keysH: CGFloat = 56
 
     /// what the faders control (a per-voice setting: 0 freq … 10 rate)
     private var which: Int { min(max(Int((node.params["faders"] ?? 0).rounded()), 0), L.perVoice - 1) }
     private var selected: Int { min(max(Int((node.params["sel"] ?? 0).rounded()), 0), L.voices - 1) }
+    private func isOn(_ k: Int) -> Bool { (node.params["o\(k + 1)"] ?? 1) > 0.5 }
 
     // MARK: layout
 
     private struct Geo {
         var main: CGRect
         var cols: [CGRect] = []
+        /// per voice, top to bottom: its number (select), the fader, its value, volume, the on / off switch
         var nums: [CGRect] = [], bars: [CGRect] = [], vals: [CGRect] = []
-        var vols: [CGRect] = [], volVals: [CGRect] = []
+        var vols: [CGRect] = [], volVals: [CGRect] = [], ons: [CGRect] = []
         /// [voice][setting]: the whole row (name, value, bar)
         var rows: [[CGRect]] = []
         var side: CGRect?
         var algos: [CGRect] = [], chords: [CGRect] = [], keys: CGRect?
         var algoLabel: CGPoint?, chordLabel: CGPoint?
-        /// chords beside the algorithms instead of under them, when the box is wide but short
-        var sideBySide = false, chordCols = 4
     }
 
     /// Height a grid of n buttons in so many columns takes, its label and the gap after it included.
-    private static func gridH(_ n: Int, cols: Int) -> CGFloat { 12 + CGFloat((n + cols - 1) / cols) * cellH + 8 }
+    private static func gridH(_ n: Int, cols: Int) -> CGFloat { 14 + CGFloat((n + cols - 1) / cols) * cellH + 10 }
 
-    private func geo(_ r: CGRect) -> Geo {
+    /// a gutter down each side for the voices' own ports and their numbers
+    private static let gutter: CGFloat = 14
+
+    private func geo(_ r0: CGRect) -> Geo {
+        let r = r0.insetBy(dx: Self.gutter, dy: 0)
         var g = Geo(main: r)
+        var sideBySide = false
         // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
         if r.width >= 520 {
             var h = r.height
             if h >= 300 {
                 g.keys = CGRect(x: r.minX, y: r.maxY - Self.keysH, width: r.width, height: Self.keysH)
-                h -= Self.keysH + 10
+                h -= Self.keysH + 12
             }
-            // the chords go under the algorithms when there's room, otherwise beside them
+            // algorithms and chords in one grid of equal cells, six across, the chords under the algorithms;
+            // a short, wide box puts them side by side instead
             let sideH = h - Self.headH
-            let algoH = Self.gridH(L.algos.count, cols: 3), chordN = L.chords.count + 1
-            let fits4 = algoH + Self.gridH(chordN, cols: 4) <= sideH
-            let fits6 = algoH + Self.gridH(chordN, cols: 6) <= sideH
-            g.sideBySide = !fits4 && r.width >= 820
-            g.chordCols = fits4 ? 4 : fits6 ? 6 : 4
-            let sw = g.sideBySide ? min(r.width * 0.5, 600)
-                : g.chordCols == 6 ? min(max(r.width * 0.5, 200), 360) : min(max(r.width * 0.38, 200), 300)
+            let stacked = Self.gridH(L.algos.count, cols: 6) + Self.gridH(L.chords.count + 1, cols: 6)
+            sideBySide = stacked > sideH && r.width >= 820
+            let sw = sideBySide ? min(r.width * 0.5, 620) : min(max(r.width * 0.42, 300), 440)
             g.side = CGRect(x: r.maxX - sw, y: r.minY + Self.headH, width: sw, height: h - Self.headH)
-            g.main = CGRect(x: r.minX, y: r.minY, width: r.width - sw - 14, height: h)
+            g.main = CGRect(x: r.minX, y: r.minY, width: r.width - sw - 18, height: h)
         }
         let m = g.main
         let top = m.minY + Self.headH, h = m.maxY - top
-        let base = Self.numH + Self.valH + Self.minBar
+        let base = Self.numH + Self.valH + Self.minBar + Self.onH
         let hasVol = h >= base + Self.volH
         let hasAll = hasVol && h >= base + Self.volH + Self.allH
         // the room left for the two bars: the volume bar grows with it, about 40 % of it, never under 44
-        let room = h - Self.numH - Self.valH - (hasVol ? Self.volH - 44 : 0) - (hasAll ? Self.allH : 0)
+        let room = h - Self.numH - Self.valH - Self.onH - (hasVol ? Self.volH - 44 : 0) - (hasAll ? Self.allH : 0)
         let volBarH = hasVol ? max(44, (room * 0.4).rounded()) : 0
-        let barH = room - volBarH
+        let barH = max(room - volBarH, 10)
         let gap: CGFloat = 8
         let w = (m.width - gap * CGFloat(L.voices - 1)) / CGFloat(L.voices)
         for k in 0..<L.voices {
             let x = m.minX + CGFloat(k) * (w + gap)
             g.cols.append(CGRect(x: x, y: top, width: w, height: h))
             var y = top
-            g.nums.append(CGRect(x: x, y: y, width: w, height: Self.numH - 3)); y += Self.numH
-            g.bars.append(CGRect(x: x, y: y, width: w, height: max(barH, 10))); y += max(barH, 10)
+            g.nums.append(CGRect(x: x, y: y, width: w, height: Self.numH - 4)); y += Self.numH
+            g.bars.append(CGRect(x: x, y: y, width: w, height: barH)); y += barH
             g.vals.append(CGRect(x: x, y: y, width: w, height: Self.valH)); y += Self.valH
             if hasVol {
                 g.vols.append(CGRect(x: x, y: y + 6, width: w, height: volBarH))
-                g.volVals.append(CGRect(x: x, y: y + 6 + volBarH, width: w, height: 14)); y += Self.volH - 44 + volBarH
+                g.volVals.append(CGRect(x: x, y: y + 6 + volBarH, width: w, height: 16)); y += Self.volH - 44 + volBarH
             }
+            g.ons.append(CGRect(x: x, y: y + 6, width: w, height: Self.onH - 6)); y += Self.onH
             if hasAll {
                 y += 8
                 g.rows.append((0..<L.perVoice).map { CGRect(x: x, y: y + CGFloat($0) * Self.rowH, width: w, height: Self.rowH) })
@@ -91,24 +95,27 @@ final class FiveBraidsDisplay: NativeDisplay {
         if let s = g.side {
             func grid(_ n: Int, cols: Int, in a: CGRect) -> [CGRect]? {
                 let rows = (n + cols - 1) / cols
-                guard 12 + CGFloat(rows) * Self.cellH <= a.height else { return nil }
-                let cw = a.width / CGFloat(cols)
-                return (0..<n).map { CGRect(x: a.minX + CGFloat($0 % cols) * cw, y: a.minY + 12 + CGFloat($0 / cols) * Self.cellH,
-                                            width: cw - 2, height: Self.cellH - 2) }
+                guard 14 + CGFloat(rows) * Self.cellH <= a.height else { return nil }
+                let cw = (a.width + 3) / CGFloat(cols)
+                return (0..<n).map { CGRect(x: a.minX + CGFloat($0 % cols) * cw, y: a.minY + 14 + CGFloat($0 / cols) * Self.cellH,
+                                            width: cw - 3, height: Self.cellH - 3) }
             }
-            if g.sideBySide {
-                let aw = (s.width - 12) * 0.45
-                let ar = CGRect(x: s.minX, y: s.minY, width: aw, height: s.height)
-                let cr = CGRect(x: ar.maxX + 12, y: s.minY, width: s.width - aw - 12, height: s.height)
-                if let a = grid(L.algos.count, cols: 3, in: ar) { g.algos = a; g.algoLabel = CGPoint(x: ar.minX, y: ar.minY + 5) }
-                // as many columns as it takes for the chords to fit the height
-                for cols in 4...8 {
-                    if let c = grid(L.chords.count + 1, cols: cols, in: cr) { g.chords = c; g.chordLabel = CGPoint(x: cr.minX, y: cr.minY + 5); break }
+            if sideBySide {
+                // two panels the same width, both in as few columns as fit the height (the same count, so the cells match)
+                let pw = (s.width - 16) / 2
+                let ar = CGRect(x: s.minX, y: s.minY, width: pw, height: s.height)
+                let cr = CGRect(x: ar.maxX + 16, y: s.minY, width: pw, height: s.height)
+                for cols in 3...8 {
+                    if let a = grid(L.algos.count, cols: cols, in: ar), let c = grid(L.chords.count + 1, cols: cols, in: cr) {
+                        g.algos = a; g.chords = c
+                        g.algoLabel = CGPoint(x: ar.minX, y: ar.minY + 5); g.chordLabel = CGPoint(x: cr.minX, y: cr.minY + 5)
+                        break
+                    }
                 }
             } else {
-                if let a = grid(L.algos.count, cols: 3, in: s) { g.algos = a; g.algoLabel = CGPoint(x: s.minX, y: s.minY + 5) }
-                let cy = s.minY + Self.gridH(L.algos.count, cols: 3)
-                if !g.algos.isEmpty, let c = grid(L.chords.count + 1, cols: g.chordCols, in: CGRect(x: s.minX, y: cy, width: s.width, height: s.maxY - cy)) {
+                if let a = grid(L.algos.count, cols: 6, in: s) { g.algos = a; g.algoLabel = CGPoint(x: s.minX, y: s.minY + 5) }
+                let cy = s.minY + Self.gridH(L.algos.count, cols: 6)
+                if !g.algos.isEmpty, let c = grid(L.chords.count + 1, cols: 6, in: CGRect(x: s.minX, y: cy, width: s.width, height: s.maxY - cy)) {
                     g.chords = c; g.chordLabel = CGPoint(x: s.minX, y: cy + 5)
                 }
             }
@@ -121,7 +128,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     private func notes() -> [Int] {
         guard let d = dsp else { return [] }
         return (0..<L.voices).compactMap { k in
-            (node.params["l\(k + 1)"] ?? 0.8) > 0.01 ? Int(d.readouts[k].rounded()) : nil
+            (node.params["l\(k + 1)"] ?? 0.8) > 0.01 && (node.params["o\(k + 1)"] ?? 1) > 0.5 ? Int(d.readouts[k].rounded()) : nil
         }
     }
 
@@ -169,49 +176,57 @@ final class FiveBraidsDisplay: NativeDisplay {
     }
 
     /// A button in the side panel: lit when chosen, like the rest of the app's.
-    private func button(_ g: LiveGC, _ q: CGRect, _ text: String, on: Bool) {
+    private func button(_ g: LiveGC, _ q: CGRect, _ text: String, on: Bool, size: CGFloat = 9) {
         if on { g.fill(Path(q), with: .color(Theme.text)) }
         else { g.pixelFrame(q, pixels: 1, with: .color(Theme.faint)) }
-        g.draw(LiveText(fitText(text, size: 9, width: q.width - 4), size: 9, color: on ? Theme.inverse : Theme.text),
+        g.draw(LiveText(fitText(text, size: size, width: q.width - 4), size: size, color: on ? Theme.inverse : Theme.text, bold: on && size > 9),
                at: CGPoint(x: q.midX, y: q.midY), anchor: .center)
     }
 
     private func draw(_ g: LiveGC, _ size: CGSize) {
         let r = CGRect(origin: .zero, size: size), ge = geo(r)
         // what's playing: the chord the five voices make
-        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: 0, y: Self.headH / 2 - 2), anchor: .leading)
-        g.draw(LiveText(Self.chordName(notes()), size: 11, color: Theme.text, bold: true),
-               at: CGPoint(x: ge.main.maxX, y: Self.headH / 2 - 2), anchor: .trailing)
+        // the voices' own inlets (left) and outlets (right): just their numbers, in the gutters
+        for k in 0..<L.voices {
+            let y = BoxLayout.fiveBraidsPortY(k)
+            g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: 0, y: y), anchor: .leading)
+            g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: r.maxX, y: y), anchor: .trailing)
+        }
+        let pw = Self.gutter + textWidth("playing", size: 9)
+        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: Self.gutter, y: Self.headH / 2 - 3), anchor: .leading)
+        g.draw(LiveText(Self.chordName(notes()), size: 13, color: Theme.text, bold: true),
+               at: CGPoint(x: pw + 8, y: Self.headH / 2 - 3), anchor: .leading)
         let sel = selected, w = which
         for k in 0..<L.voices {
             // the voice number: the selected voice (its rows below the display) is lit
-            let num = ge.nums[k]
-            if k == sel { g.fill(Path(num), with: .color(Theme.text)) }
-            g.draw(LiveText("\(k + 1)", size: 9, color: k == sel ? Theme.inverse : Theme.dim, bold: k == sel),
-                   at: CGPoint(x: num.midX, y: num.midY), anchor: .center)
-            let i = L.base(k) + w
-            vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(value(i))), held: grabbed == .main(k))
-            g.draw(LiveText(fitText(label(k, w), size: 9, width: ge.vals[k].width), size: 9, color: Theme.text),
-                   at: CGPoint(x: ge.vals[k].midX, y: ge.vals[k].midY + 1), anchor: .center)
-            // taller: the voice's volume
-            if k < ge.vols.count {
-                let li = L.base(k) + 4
-                vBar(g, ge.vols[k], CGFloat(spec.params[li].normalized(value(li))), held: grabbed == .vol(k))
-                g.draw(LiveText("vol " + label(k, 4), size: 9, color: Theme.dim),
-                       at: CGPoint(x: ge.volVals[k].midX, y: ge.volVals[k].midY + 1), anchor: .center)
-            }
-            // taller still: every setting of the voice; the one the faders play is lit
-            if k < ge.rows.count {
-                for (s, q) in ge.rows[k].enumerated() {
-                    let on = s == w, pi = L.base(k) + s
-                    let name = L.voiceParams[s] == "env → timbre" ? "env→tmb" : L.voiceParams[s]
-                    let val = label(k, s)
-                    let vw = textWidth(val, size: 8)
-                    g.draw(LiveText(fitText(name, size: 8, width: max(q.width - vw - 4, 8)), size: 8, color: on ? Theme.text : Theme.dim, bold: on),
-                           at: CGPoint(x: q.minX, y: q.minY + 5), anchor: .leading)
-                    g.draw(LiveText(val, size: 8, color: on ? Theme.text : Theme.dim), at: CGPoint(x: q.maxX, y: q.minY + 5), anchor: .trailing)
-                    hBar(g, CGRect(x: q.minX, y: q.minY + 11, width: q.width, height: 5),
-                         CGFloat(spec.params[pi].normalized(value(pi))), held: grabbed == .row(k, s) || on)
+            button(g, ge.nums[k], "\(k + 1)", on: k == sel, size: 11)
+            // its switch: on (lit) / off; an off voice's column is faded
+            button(g, ge.ons[k], isOn(k) ? "on" : "off", on: isOn(k))
+            g.dimmed(isOn(k) ? 1 : 0.35) { g in
+                let i = L.base(k) + w
+                vBar(g, ge.bars[k], CGFloat(spec.params[i].normalized(value(i))), held: grabbed == .main(k))
+                g.draw(LiveText(fitText(label(k, w), size: 9, width: ge.vals[k].width), size: 9, color: Theme.text),
+                       at: CGPoint(x: ge.vals[k].midX, y: ge.vals[k].midY + 1), anchor: .center)
+                // taller: the voice's volume
+                if k < ge.vols.count {
+                    let li = L.base(k) + 4
+                    vBar(g, ge.vols[k], CGFloat(spec.params[li].normalized(value(li))), held: grabbed == .vol(k))
+                    g.draw(LiveText("vol " + label(k, 4), size: 9, color: Theme.dim),
+                           at: CGPoint(x: ge.volVals[k].midX, y: ge.volVals[k].midY + 1), anchor: .center)
+                }
+                // taller still: every setting of the voice; the one the faders play is lit
+                if k < ge.rows.count {
+                    for (s, q) in ge.rows[k].enumerated() {
+                        let on = s == w, pi = L.base(k) + s
+                        let name = L.voiceParams[s] == "env → timbre" ? "env→tmb" : L.voiceParams[s]
+                        let val = label(k, s)
+                        let vw = textWidth(val, size: 8)
+                        g.draw(LiveText(fitText(name, size: 8, width: max(q.width - vw - 4, 8)), size: 8, color: on ? Theme.text : Theme.dim, bold: on),
+                               at: CGPoint(x: q.minX, y: q.minY + 5), anchor: .leading)
+                        g.draw(LiveText(val, size: 8, color: on ? Theme.text : Theme.dim), at: CGPoint(x: q.maxX, y: q.minY + 5), anchor: .trailing)
+                        hBar(g, CGRect(x: q.minX, y: q.minY + 11, width: q.width, height: 5),
+                             CGFloat(spec.params[pi].normalized(value(pi))), held: grabbed == .row(k, s) || on)
+                    }
                 }
             }
         }
@@ -322,6 +337,7 @@ final class FiveBraidsDisplay: NativeDisplay {
             return done()
         }
         if let k = ge.nums.firstIndex(where: { $0.contains(p) }) { setParam("sel", Float(k)); return done() }
+        if let k = ge.ons.firstIndex(where: { $0.contains(p) }) { model.pressTrigger(id, L.trigIndex(k)); return true }
         var gr: Grab?
         if let k = ge.bars.firstIndex(where: { $0.contains(p) }) { gr = .main(k) }
         else if let k = ge.vols.firstIndex(where: { $0.contains(p) }) { gr = .vol(k) }
@@ -370,6 +386,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     override func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? {
         ("five braids", "Each big bar is one voice's \(L.voiceParams[which]) — pick which setting with \"faders control\" "
          + "(or click a setting's name). Click a number to show that voice's rows. Drag a bar (⇧ for fine), double-click to reset. "
+         + "Each voice's on / off switch sits at the foot of its column (on again plays it); pitch 1–5 inlets bend each voice (an LFO for vibrato). "
          + "Stretch the box taller for volume faders and every setting of every voice, wider for the algorithms, chords and keyboard.")
     }
 }

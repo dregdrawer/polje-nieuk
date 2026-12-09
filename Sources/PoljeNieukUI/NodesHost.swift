@@ -532,7 +532,7 @@ private enum Region: Equatable {
         }
         // outlet activity dots (audio on)
         var outs = n.collapsed ? BoxLayout.collapsedRight(n, spec) : Array(BoxLayout.ports(n, spec, geo.hw).outs.indices)
-        if (BoxLayout.hasLaneOutlets(n.kind) || n.kind == "arrange") && !n.collapsed { outs = outs.filter { $0 < 2 } }     // the pads / tracks light up themselves
+        if (BoxLayout.hasLaneOutlets(n.kind) || n.kind == "arrange" || n.kind == "fivebraids") && !n.collapsed { outs = outs.filter { $0 < 2 } }     // the pads / tracks / voices light up themselves
         if m.isRunning, !outs.isEmpty, n.kind != "in" {
             let ys = outs.map { BoxLayout.outlet(n, spec, geo.hw, $0).y - n.y }
             let names = outs.map { $0 < spec.outputs.count ? spec.outputs[$0] : "" }
@@ -974,7 +974,7 @@ private enum Region: Equatable {
                 if press.region == .groupName && press.info.clickCount >= 2 { beginTextEdit(id, true) } else { m.selectGroup(g) }
             }
         case .trigger(let i):
-            if let r = it.geo?.triggers.first(where: { $0.0 == i })?.1, inside(r) { m.fire(id, i) }
+            if let r = it.geo?.triggers.first(where: { $0.0 == i })?.1, inside(r) { m.pressTrigger(id, i) }
         case .toggle(let i):
             // smix M / S
             if let r = it.geo?.mixButtons.first(where: { $0.0 == i })?.1, inside(r.insetBy(dx: -1, dy: -1)), let node = it.node, let spec = it.spec, i < spec.params.count {

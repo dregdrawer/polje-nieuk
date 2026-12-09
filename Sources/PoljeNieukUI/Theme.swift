@@ -431,7 +431,7 @@ enum BoxLayout {
         case "knob": return 100
         case "rack": return 16 * 9 + 8 + 4 * 42 + 3 * 4 + 8
         case "drumsynth": return 4 * 14 + 8 + 42 + 8
-        case "fivebraids": return 170          // chord name, five faders, their ▶ buttons
+        case "fivebraids": return 22 + 28 + 90 + 16 + 26 + 4   // chord name, the voice numbers, faders, switches
         case "comp": return 92
         case "lfo": return 56
         case "fm": return 104                 // voice name, operators, the selected one's envelope
@@ -476,7 +476,8 @@ enum BoxLayout {
         }
     }
 
-    static func hasTriggerRow(_ spec: ModuleSpec) -> Bool { spec.params.contains { $0.isTrigger } }
+    /// five braids: its voices' ▶ / on-off live in the display, under each voice
+    static func hasTriggerRow(_ spec: ModuleSpec) -> Bool { spec.kind != "fivebraids" && spec.params.contains { $0.isTrigger } }
 
     /// Parameter indices drawn as rows (triggers share one button row above them).
     /// eq only shows the bands that are switched on.
@@ -570,7 +571,8 @@ enum BoxLayout {
 
     static func portRows(_ node: PatchNode, _ spec: ModuleSpec, _ hw: HardwareCounts) -> Int {
         let p = ports(node, spec, hw)
-        if hasLaneOutlets(node.kind) { return max(p.ins.count, 2) }      // the pad / voice outlets sit beside the drum roll's rows
+        if hasLaneOutlets(node.kind) { return max(p.ins.count, 2) }
+        if node.kind == "fivebraids" { return 2 }           // pitch / trig, L / R: each voice's own sit beside its column      // the pad / voice outlets sit beside the drum roll's rows
         if node.kind == "arrange" { return 3 }
         if node.kind == "tape" { return 0 }                  // its ports sit down the deck's sides
         if node.kind == "slider" || node.kind == "knob" { return p.outs.count + 1 }   // the controls' outlets, then multi                            // mix L / R, multi; the tracks' ports sit by their lanes
@@ -605,6 +607,10 @@ enum BoxLayout {
             + (rows > 0 ? CGFloat(rows) * row + 4 : 0) + 4
     }
 
+    /// five braids: voice k's own inlet / outlet, level with the faders (from the display's top)
+    static let fiveBraidsPortsTop: CGFloat = 22 + 28 + 4
+    static func fiveBraidsPortY(_ k: Int) -> CGFloat { fiveBraidsPortsTop + CGFloat(k) * portRow + portRow / 2 }
+
     /// tape: port i's height down the deck (from the display's top), inlets on the left, outlets on the right.
     static func tapePortY(_ i: Int) -> CGFloat { 14 + CGFloat(i) * 18 }
 
@@ -612,6 +618,7 @@ enum BoxLayout {
         var y = header + 3 + CGFloat(i) * portRow + portRow / 2
         if node.kind == "tape" && !node.collapsed { y = header + tapePortY(i) }
         if node.kind == "arrange" && !node.collapsed { y = arrangePortY(node, spec, hw, lane: i / 2, second: i % 2 == 1) }
+        if node.kind == "fivebraids" && !node.collapsed && i >= 2 { y = header + portsHeight(node, spec, hw) + fiveBraidsPortY(i - 2) }
         if node.collapsed {
             y = collapsedLeft(node, spec).firstIndex(of: i).map(collapsedY) ?? header / 2
         }
@@ -630,6 +637,7 @@ enum BoxLayout {
         if (node.kind == "slider" || node.kind == "knob") && !node.collapsed && i == ControlsLayout.multiOutlet {
             y = header + 3 + CGFloat(ports(node, spec, hw).outs.count) * portRow + portRow / 2
         }
+        if node.kind == "fivebraids" && !node.collapsed && i >= 2 { y = header + portsHeight(node, spec, hw) + fiveBraidsPortY(i - 2) }
         if node.kind == "arrange" && !node.collapsed && i >= 3 { y = arrangePortY(node, spec, hw, lane: (i - 3) / 2, second: (i - 3) % 2 == 1) }
         if node.collapsed {
             y = collapsedRight(node, spec).firstIndex(of: i).map(collapsedY) ?? header / 2

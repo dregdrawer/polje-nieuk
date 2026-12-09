@@ -2619,6 +2619,51 @@ do {
     }()
     let after = rms(o4[0][96000..<98400])
     check(tail < 1e-4 && fired && after > 0.01, "five braids~ short decays fall silent (\(tail)); voice 3's ▶ plays it again (\(after))")
+    // the 1–5 switches: every voice off is silence
+    var offs: [String: Float] = [:]
+    for k in 1...5 { offs["o\(k)"] = 0 }
+    let (_, o5) = runSource("fivebraids", params: offs, seconds: 1)
+    check(rms(o5[0][24000...]) < 1e-4, "five braids~ all five voices switched off: silent (\(rms(o5[0][24000...])))")
+    // pitch 1 inlet: +0.1 (one octave) lifts voice 1 alone
+    do {
+        let h = GraphHost(sampleRate: sr)
+        var p = Patch()
+        let lfo = PatchNode(kind: "lfo", x: 0, y: 0, params: ["depth": 0, "offset": 0.1])
+        let fb = PatchNode(kind: "fivebraids", x: 0, y: 0)
+        p.nodes = [lfo, fb]
+        p.cables = [PatchCable(fromNode: lfo.id, fromPort: 0, toNode: fb.id, toPort: 2)]
+        h.load(p); h.prepareForStart()
+        let ins = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); ins[0] = .allocate(capacity: kMaxBlock)
+        ins[0].update(repeating: 0, count: kMaxBlock)
+        let outs = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); outs[0] = .allocate(capacity: kMaxBlock)
+        for _ in 0..<8 { h.process(frames: kMaxBlock, inputs: ins, inputCount: 0, outputs: outs, outputCount: 1) }
+        let ns = (0..<5).map { Int(h.node(fb.id)!.readouts[$0].rounded()) }
+        check(ns == [60, 51, 55, 60, 63], "five braids~ pitch 1 inlet: +1 octave on voice 1 only \(ns)")
+    }
+    // voice 1's own outlet: patched, voice 1 plays there and leaves the mix
+    do {
+        let h = GraphHost(sampleRate: sr)
+        var p = Patch()
+        var solo: [String: Float] = [:]
+        for k in 2...5 { solo["o\(k)"] = 0 }        // only voice 1 on
+        let fb = PatchNode(kind: "fivebraids", x: 0, y: 0, params: solo)
+        let sc = PatchNode(kind: "scope", x: 0, y: 0)
+        p.nodes = [fb, sc]
+        p.cables = [PatchCable(fromNode: fb.id, fromPort: 2, toNode: sc.id, toPort: 0)]
+        h.load(p); h.prepareForStart()
+        let ins = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); ins[0] = .allocate(capacity: kMaxBlock)
+        ins[0].update(repeating: 0, count: kMaxBlock)
+        let outs = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: 1); outs[0] = .allocate(capacity: kMaxBlock)
+        var own: [Float] = [], mixL: [Float] = []
+        let n = h.node(fb.id)!
+        for _ in 0..<Int(0.5 * sr / Double(kMaxBlock)) {
+            h.process(frames: kMaxBlock, inputs: ins, inputCount: 0, outputs: outs, outputCount: 1)
+            own += UnsafeBufferPointer(start: n.outputs[2], count: kMaxBlock)
+            mixL += UnsafeBufferPointer(start: n.outputs[0], count: kMaxBlock)
+        }
+        let a = rms(own[12000...]), b = rms(mixL[12000...])
+        check(a > 0.02 && b < 1e-4, "five braids~ voice 1's own outlet: it plays there (\(a)), not in the mix (\(b))")
+    }
 }
 
 print(failures == 0 ? "\nAll checks passed." : "\n\(failures) check(s) failed.")
