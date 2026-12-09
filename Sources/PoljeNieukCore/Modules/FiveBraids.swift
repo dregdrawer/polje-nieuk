@@ -19,7 +19,7 @@ public enum FiveBraidsLayout {
     /// each voice on / off (the 1–5 buttons), stored after the triggers so older patches keep their slots
     public static func onIndex(_ v: Int) -> Int { globals + voices * perVoice + voices + v }
     /// the inlets: pitch, trig, then one pitch inlet per voice
-    public static let inputs = ["pitch", "trig"] + (1...voices).map { "pitch \($0)" }
+    public static let inputs = ["pitch", "trig"] + (1...voices).map { "\($0)" }
     /// the outlets: the stereo mix, then each voice on its own (patched: that voice leaves the mix)
     public static let outputs = ["L", "R"] + (1...voices).map { "\($0)" }
     public static let notes = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]

@@ -41,11 +41,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     /// Height a grid of n buttons in so many columns takes, its label and the gap after it included.
     private static func gridH(_ n: Int, cols: Int) -> CGFloat { 14 + CGFloat((n + cols - 1) / cols) * cellH + 10 }
 
-    /// a gutter down each side for the voices' own ports and their numbers
-    private static let gutter: CGFloat = 14
-
-    private func geo(_ r0: CGRect) -> Geo {
-        let r = r0.insetBy(dx: Self.gutter, dy: 0)
+    private func geo(_ r: CGRect) -> Geo {
         var g = Geo(main: r)
         var sideBySide = false
         // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
@@ -198,14 +194,8 @@ final class FiveBraidsDisplay: NativeDisplay {
     private func draw(_ g: LiveGC, _ size: CGSize) {
         let r = CGRect(origin: .zero, size: size), ge = geo(r)
         // what's playing: the chord the five voices make
-        // the voices' own inlets (left) and outlets (right): just their numbers, in the gutters
-        for k in 0..<L.voices {
-            let y = BoxLayout.fiveBraidsPortY(k)
-            g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: 0, y: y), anchor: .leading)
-            g.draw(LiveText("\(k + 1)", size: 8, color: Theme.comment), at: CGPoint(x: r.maxX, y: y), anchor: .trailing)
-        }
-        let pw = Self.gutter + textWidth("playing", size: 9)
-        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: Self.gutter, y: Self.headH / 2 - 3), anchor: .leading)
+        let pw = textWidth("playing", size: 9)
+        g.draw(LiveText("playing", size: 9, color: Theme.dim), at: CGPoint(x: 0, y: Self.headH / 2 - 3), anchor: .leading)
         g.draw(LiveText(Self.chordName(notes()), size: 13, color: Theme.text, bold: true),
                at: CGPoint(x: pw + 8, y: Self.headH / 2 - 3), anchor: .leading)
         let sel = selected, w = which
@@ -398,7 +388,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     override func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? {
         ("five braids", "Each big bar is one voice's \(L.voiceParams[which]) — pick which setting with \"faders control\" "
          + "(or click a setting's name). Click a number to show that voice's rows. Drag a bar (⇧ for fine), double-click to reset. "
-         + "Each voice's on / off switch sits at the foot of its column (on again plays it); pitch 1–5 inlets bend each voice (an LFO for vibrato). "
+         + "Each voice's on / off switch sits at the foot of its column (on again plays it); inlets 1–5 bend each voice's pitch (an LFO for vibrato). "
          + "Stretch the box taller for volume faders and every setting of every voice, wider for the algorithms, chords and keyboard.")
     }
 }

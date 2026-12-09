@@ -532,7 +532,7 @@ private enum Region: Equatable {
         }
         // outlet activity dots (audio on)
         var outs = n.collapsed ? BoxLayout.collapsedRight(n, spec) : Array(BoxLayout.ports(n, spec, geo.hw).outs.indices)
-        if (BoxLayout.hasLaneOutlets(n.kind) || n.kind == "arrange" || n.kind == "fivebraids") && !n.collapsed { outs = outs.filter { $0 < 2 } }     // the pads / tracks / voices light up themselves
+        if (BoxLayout.hasLaneOutlets(n.kind) || n.kind == "arrange") && !n.collapsed { outs = outs.filter { $0 < 2 } }     // the pads / tracks light up themselves
         if m.isRunning, !outs.isEmpty, n.kind != "in" {
             let ys = outs.map { BoxLayout.outlet(n, spec, geo.hw, $0).y - n.y }
             let names = outs.map { $0 < spec.outputs.count ? spec.outputs[$0] : "" }
