@@ -13,7 +13,7 @@ namespace L = FiveBraidsLayout;
 juce::String u8s(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
 
 constexpr float headH = 22, numH = 28, valH = 16, volH = 6 + 44 + 16, onH = 6 + 20, rowH = 19, allH = 8 + float(L::perVoice) * rowH;
-constexpr float minBar = 90, cellH = 18, keysH = 56, editH = 8 + 18;   // editH: the edit selected / all switch (the foot)
+constexpr float minBar = 90, cellH = 18, keysH = 56, editH = 8 + 18 + 10;   // editH: the edit selected / all switch (the foot)
 constexpr int lowKey = 24, highKey = 84;
 
 bool isBlack(int n) { int m = ((n % 12) + 12) % 12; return m == 1 || m == 3 || m == 6 || m == 8 || m == 10; }
@@ -37,7 +37,7 @@ Geo geo(Rect r0) {
     Rect full = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
     Rect r(full.getX(), full.getY(), full.getWidth(), full.getHeight() - editH);
     Geo g; g.main = r;
-    float ey = full.getBottom() - 18;
+    float ey = full.getBottom() - 28;
     float bw = std::min((full.getWidth() - 4) / 2, 140.0f);
     g.editOne = Rect(full.getX(), ey, bw, 18);
     g.editAll = Rect(g.editOne.getRight() + 4, ey, bw, 18);

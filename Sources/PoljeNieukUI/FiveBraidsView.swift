@@ -17,7 +17,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     private static let minBar: CGFloat = 90
     private static let cellH: CGFloat = 18                    // side panel buttons
     private static let keysH: CGFloat = 56
-    private static let editH: CGFloat = 8 + 18               // gap, the edit selected / all switch (the box's foot)
+    private static let editH: CGFloat = 8 + 18 + 10          // gap, the selected / all switch, a gap before the rows (the box's foot)
 
     /// what the faders control (a per-voice setting: 0 freq … 10 rate)
     private var which: Int { min(max(Int((node.params["faders"] ?? 0).rounded()), 0), L.perVoice - 1) }
@@ -50,7 +50,7 @@ final class FiveBraidsDisplay: NativeDisplay {
         let full = r0.insetBy(dx: BoxLayout.fiveBraidsGutter, dy: 0)
         let r = CGRect(x: full.minX, y: full.minY, width: full.width, height: full.height - Self.editH)
         var g = Geo(main: r)
-        let ey = full.maxY - 18
+        let ey = full.maxY - 28
         let bw = min((full.width - 4) / 2, 140)
         g.editOne = CGRect(x: full.minX, y: ey, width: bw, height: 18)
         g.editAll = CGRect(x: g.editOne.maxX + 4, y: ey, width: bw, height: 18)
