@@ -309,6 +309,24 @@ namespace FiveBraidsLayout {
     float note(int v, float freq, int root, int scale, int chord, int croot, int coct, float cv = 0);
 }
 
+namespace FivePlaitsLayout {
+    extern const std::vector<std::string> algos, voiceParams;
+    /// engines that strike themselves on a trigger and ring out (string, modal, the drums): no low-pass gate
+    constexpr int struck = 11;
+}
+/// five braids and five plaits share the layout, the box and the voice switches
+inline bool isFive(const std::string& kind) { return kind == "fivebraids" || kind == "fiveplaits"; }
+
+class FivePlaitsNode : public DSPNode {
+public:
+    FivePlaitsNode(const ModuleSpec& s, double sr);
+    ~FivePlaitsNode() override;
+    void process(int frames, const float* const* in, uint64_t con, ProcessContext& ctx) override;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
 class FiveBraidsNode : public DSPNode {
 public:
     FiveBraidsNode(const ModuleSpec& s, double sr);

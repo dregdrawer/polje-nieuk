@@ -32,7 +32,7 @@ struct Geo {
     Rect editOne, editAll;
 };
 
-Geo geo(Rect r0) {
+Geo geo(Rect r0, int nAlgos) {
     // a gutter down each side for the voices' own ports and their numbers
     Rect full = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
     Rect r(full.getX(), full.getY(), full.getWidth(), full.getHeight() - editH);
@@ -49,7 +49,7 @@ Geo geo(Rect r0) {
         // algorithms and chords in one grid of equal cells, six across, the chords under the algorithms;
         // a short, wide box puts them side by side instead
         float sideH = h - headH;
-        float stacked = gridH(int(L::algos.size()), 6) + gridH(int(L::chords.size()) + 1, 6);
+        float stacked = gridH(nAlgos, 6) + gridH(int(L::chords.size()) + 1, 6);
         sideBySide = stacked > sideH && r.getWidth() >= 820;
         float sw = sideBySide ? std::min(r.getWidth() * 0.5f, 620.0f) : std::min(std::max(r.getWidth() * 0.42f, 300.0f), 440.0f);
         g.side = Rect(r.getRight() - sw, r.getY() + headH, sw, h - headH);
@@ -91,7 +91,7 @@ Geo geo(Rect r0) {
             for (int i = 0; i < n; ++i) out.push_back(Rect(a.getX() + float(i % cols) * cw, a.getY() + 14 + float(i / cols) * ch, cw - 3, ch - 3));
             return out;
         };
-        int nA = int(L::algos.size()), nC = int(L::chords.size()) + 1;
+        int nA = nAlgos, nC = int(L::chords.size()) + 1;
         if (sideBySide) {
             // two panels the same width, both in as few columns as fit the height (the same count, so the cells match)
             float pw = (s.getWidth() - 16) / 2;
@@ -150,6 +150,10 @@ juce::String chordName(const std::vector<int>& ns) {
 }
 
 class FiveBraidsDisplay : public NativeDisplay {
+    /// five plaits: the same box, its own engines and settings (harmonics, lpg colour where braids has bits, rate)
+    bool plaits() const { return spec.kind == "fiveplaits"; }
+    const std::vector<std::string>& algos() const { return plaits() ? FivePlaitsLayout::algos : L::algos; }
+    const std::vector<std::string>& voiceParams() const { return plaits() ? FivePlaitsLayout::voiceParams : L::voiceParams; }
 public:
     using NativeDisplay::NativeDisplay;
 
@@ -165,7 +169,7 @@ public:
         auto idx = [this](int i, int n) { return std::clamp(int(std::round(value(i))), 0, n - 1); };
         int b = L::base(k);
         return L::note(k, value(b), idx(4, 12), idx(5, int(L::scaleNames.size())), idx(7, int(L::chords.size()) + 1),
-                       idx(8, 12), int(std::round(value(9)))) + value(b + 1);
+                       idx(8, 12), int(std::round(value(9)))) + (idx(7, int(L::chords.size()) + 1) == 0 ? value(b + 1) : 0.0f);
     }
     float norm(int i) { return spec.params[size_t(i)].normalized(shown(i)); }
     /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).
@@ -237,15 +241,15 @@ public:
         }
         case 5: return std::abs(v) < 0.02f ? juce::String("C") : juce::String(v < 0 ? "L" : "R") + juce::String(int(std::round(std::abs(v) * 100)));
         case 7: return v >= 4990 ? juce::String("drone") : u8s(ps.display(v));
-        case 9: return v >= 15.99f ? juce::String("off") : u8s(ps.display(v));
-        case 10: return std::round(v) <= 1 ? juce::String("off") : juce::String::fromUTF8("\xc3\xb7") + juce::String(int(std::round(v)));
+        case 9: if (plaits()) return u8s(ps.display(v)); return v >= 15.99f ? juce::String("off") : u8s(ps.display(v));
+        case 10: if (plaits()) return u8s(ps.display(v)); return std::round(v) <= 1 ? juce::String("off") : juce::String::fromUTF8("\xc3\xb7") + juce::String(int(std::round(v)));
         default: return u8s(ps.display(v));
         }
     }
 
     void draw(GC& g, Pt size) {
         Rect r(0, 0, size.x, size.y);
-        auto ge = geo(r);
+        auto ge = geo(r, int(algos().size()));
         float x0 = ge.main.getX();
         // the voices' own inlets (left) and outlets (right), beside the faders: just their numbers
         for (int k = 0; k < L::voices; ++k) {
@@ -275,7 +279,7 @@ public:
                     for (int s = 0; s < L::perVoice; ++s) {
                         auto q = ge.rows[size_t(k)][size_t(s)];
                         bool on = s == w;
-                        juce::String name = s == 8 ? juce::String::fromUTF8("env\xe2\x86\x92tmb") : u8s(L::voiceParams[size_t(s)]);
+                        juce::String name = s == 8 ? juce::String::fromUTF8("env\xe2\x86\x92tmb") : plaits() && s == 9 ? juce::String("harmon.") : plaits() && s == 10 ? juce::String("lpg col") : u8s(voiceParams()[size_t(s)]);
                         auto val = label(k, s);
                         float vw = textWidth(val, 8);
                         g.textLeft(fitText(name, 8, std::max(q.getWidth() - vw - 4, 8.0f), on), { q.getX(), q.getY() + 5 }, 8, on ? Theme::text() : Theme::dim(), on);
@@ -286,9 +290,9 @@ public:
             });
         }
         if (ge.algoLabel) {
-            g.textLeft("algorithm", *ge.algoLabel, 9, Theme::dim());
-            int a = clampIndex(shown(0), int(L::algos.size()));
-            for (size_t k = 0; k < ge.algos.size(); ++k) button(g, ge.algos[k], u8s(L::algos[k]), int(k) == a);
+            g.textLeft(plaits() ? "engine" : "algorithm", *ge.algoLabel, 9, Theme::dim());
+            int a = clampIndex(shown(0), int(algos().size()));
+            for (size_t k = 0; k < ge.algos.size(); ++k) button(g, ge.algos[k], u8s(algos()[k]), int(k) == a);
         }
         if (ge.chordLabel) {
             g.textLeft("chords", *ge.chordLabel, 9, Theme::dim());
@@ -340,7 +344,7 @@ public:
     static int hit(const std::vector<Rect>& rs, Pt p) { for (size_t i = 0; i < rs.size(); ++i) if (rs[i].contains(p)) return int(i); return -1; }
 
     bool press(Pt p, Rect r, const PointerInfo& info) override {
-        auto ge = geo(r);
+        auto ge = geo(r, int(algos().size()));
         auto done = [&] { model.scheduleAutosave(); return true; };
         if (int k = hit(ge.algos, p); k >= 0) { setParam("algo", float(k)); return done(); }
         if (int k = hit(ge.chords, p); k >= 0) { setParam("chord", float(k)); return done(); }
@@ -383,7 +387,7 @@ public:
         return true;
     }
     void set(const Grab& gr, Pt p, Rect r) {
-        auto ge = geo(r);
+        auto ge = geo(r, int(algos().size()));
         int i = paramIndex(gr);
         float n;
         if (gr.kind == 0) { auto b = ge.bars[size_t(gr.k)]; n = (b.getBottom() - p.y) / b.getHeight(); }
@@ -401,7 +405,7 @@ public:
     }
     void release(Pt, Rect, const PointerInfo&) override { grab = {}; model.scheduleAutosave(); }
     std::optional<std::pair<juce::String, juce::String>> help(Pt, Rect) override {
-        return std::make_pair(juce::String("five braids"), juce::String::fromUTF8(("Each big bar is one voice's " + L::voiceParams[size_t(which())]
+        return std::make_pair(juce::String(spec.name), juce::String::fromUTF8(("Each big bar is one voice's " + voiceParams()[size_t(which())]
             + " \xe2\x80\x94 pick which setting with \"faders control\" (or click a setting's name). Click a number to show that voice's rows. "
               "Drag a bar (shift for fine), double-click to reset. Edit \"all voices\" (at the foot) moves the same setting of every voice together, each keeping its distance from the others. Each voice's on / off switch sits at the foot of its column (on again plays it); "
               "inlets 1-5 bend each voice's pitch (an LFO for vibrato), outlets 1-5 take a voice out of the mix. Stretch the box taller for volume faders and every setting of every voice, "

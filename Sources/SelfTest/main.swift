@@ -987,7 +987,7 @@ func exercise(_ kind: String, params: [String: Float], seconds: Double, hostRate
 /// Sound sources and modulators keep producing output in silence; effects should settle.
 let selfSounding: Set<String> = ["clock", "keys", "seq", "turing", "roll", "drums", "lfo", "atten", "slider", "knob",
                                  "chance", "macro", "shapes", "modal", "resonator", "looper",
-                                 "sampler", "grain", "stretch", "texture", "haze", "in", "env", "xmod", "wave", "chord", "fivebraids"]
+                                 "sampler", "grain", "stretch", "texture", "haze", "in", "env", "xmod", "wave", "chord", "fivebraids", "fiveplaits"]
 var moduleProblems: [String] = []
 var sweepRuns = 0
 var sweepPeak: Float = 0
@@ -2577,6 +2577,35 @@ do {
                  PatchCable(fromNode: sc2.id, fromPort: 0, toNode: out3.id, toPort: 0)]
     let (thru, _) = runPatch(pt)
     check(abs((thru.last ?? 0) - 0.1) < 1e-6, "scope~ on a pitch cable: passes it through, still exactly 1 V/oct at out~ (\(thru.last ?? 0))")
+}
+
+print("five plaits")
+do {
+    // at its defaults: five drones (minor pentatonic on C), in stereo, on the va engine
+    let (n0, o0) = runSource("fiveplaits", seconds: 1)
+    let l = rms(o0[0][24000...]), r = rms(o0[1][24000...])
+    check(l > 0.02 && r > 0.02 && (o0[0] + o0[1]).allSatisfy { $0.isFinite && abs($0) <= 1 },
+          "five plaits~ drones in stereo at its defaults, within ±1 (L \(l) R \(r))")
+    let notes = (0..<5).map { Int(n0.readouts[$0].rounded()) }
+    check(notes == [48, 51, 55, 60, 63], "five plaits~ voices sit on C minor pentatonic: \(notes)")
+    // every engine sounds (the struck ones once triggered), stays finite and bounded, none much louder than va
+    var bad: [String] = []
+    let strike: (DSPNode) -> Void = { n in for k in 0..<5 { n.base[FiveBraidsLayout.trigIndex(k)] = 1 } }
+    for (k, name) in FivePlaitsLayout.algos.enumerated() {
+        let (_, o) = runSource("fiveplaits", params: ["algo": Float(k)], seconds: 0.5, setup: strike)
+        let v = rms(o[0][2400...])
+        if !(v > 0.01 && v < 0.5) || !o[0].allSatisfy({ $0.isFinite && abs($0) <= 1 }) { bad.append("\(name) \(v)") }
+    }
+    check(bad.isEmpty, "five plaits~ all \(FivePlaitsLayout.algos.count) engines sound, finite and bounded \(bad)")
+    // the struck engines stay silent until something strikes them
+    let (_, ok) = runSource("fiveplaits", params: ["algo": 13], seconds: 0.5)
+    check(rms(ok[0][0...]) < 1e-4, "five plaits~ kick waits for a trigger")
+    // a chord plays its own notes, fine tune left out (it would pull the voices off the chord)
+    var fine: [String: Float] = ["chord": 12, "croot": 9]
+    for k in 1...5 { fine["n\(k)"] = -11.5 }
+    let (n1, _) = runSource("fiveplaits", params: fine, seconds: 0.1)
+    let chord = (0..<5).map { Int(n1.readouts[$0].rounded()) }
+    check(chord == [45, 60, 64, 67, 69], "five plaits~ chord Am7 sets the voices, fine tune ignored: \(chord)")
 }
 
 print("five braids")

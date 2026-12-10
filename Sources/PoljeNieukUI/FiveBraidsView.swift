@@ -24,6 +24,10 @@ final class FiveBraidsDisplay: NativeDisplay {
     private var selected: Int { min(max(Int((node.params["sel"] ?? 0).rounded()), 0), L.voices - 1) }
     private func isOn(_ k: Int) -> Bool { (node.params["o\(k + 1)"] ?? 1) > 0.5 }
     private var editsAll: Bool { (node.params["all"] ?? 0) > 0.5 }
+    /// five plaits: the same box, its own engines and settings (harmonics, lpg colour where braids has bits, rate)
+    private var plaits: Bool { spec.kind == "fiveplaits" }
+    private var algos: [String] { plaits ? FivePlaitsLayout.algos : L.algos }
+    private var voiceParams: [String] { plaits ? FivePlaitsLayout.voiceParams : L.voiceParams }
 
     // MARK: layout
 
@@ -65,7 +69,7 @@ final class FiveBraidsDisplay: NativeDisplay {
             // algorithms and chords in one grid of equal cells, six across, the chords under the algorithms;
             // a short, wide box puts them side by side instead
             let sideH = h - Self.headH
-            let stacked = Self.gridH(L.algos.count, cols: 6) + Self.gridH(L.chords.count + 1, cols: 6)
+            let stacked = Self.gridH(algos.count, cols: 6) + Self.gridH(L.chords.count + 1, cols: 6)
             sideBySide = stacked > sideH && r.width >= 820
             let sw = sideBySide ? min(r.width * 0.5, 620) : min(max(r.width * 0.42, 300), 440)
             g.side = CGRect(x: r.maxX - sw, y: r.minY + Self.headH, width: sw, height: h - Self.headH)
@@ -107,7 +111,7 @@ final class FiveBraidsDisplay: NativeDisplay {
                 return (0..<n).map { CGRect(x: a.minX + CGFloat($0 % cols) * cw, y: a.minY + 14 + CGFloat($0 / cols) * ch,
                                             width: cw - 3, height: ch - 3) }
             }
-            let nA = L.algos.count, nC = L.chords.count + 1
+            let nA = algos.count, nC = L.chords.count + 1
             if sideBySide {
                 // two panels the same width, both in as few columns as fit the height (the same count, so the cells match)
                 let pw = (s.width - 16) / 2
@@ -251,7 +255,7 @@ final class FiveBraidsDisplay: NativeDisplay {
                 if k < ge.rows.count {
                     for (s, q) in ge.rows[k].enumerated() {
                         let on = s == w, pi = L.base(k) + s
-                        let name = L.voiceParams[s] == "env → timbre" ? "env→tmb" : L.voiceParams[s]
+                        let name = ["env → timbre": "env→tmb", "harmonics": "harmon.", "lpg colour": "lpg col"][voiceParams[s]] ?? voiceParams[s]
                         let val = label(k, s)
                         let vw = textWidth(val, size: 8)
                         g.draw(LiveText(fitText(name, size: 8, width: max(q.width - vw - 4, 8)), size: 8, color: on ? Theme.text : Theme.dim, bold: on),
@@ -265,9 +269,9 @@ final class FiveBraidsDisplay: NativeDisplay {
         }
         // wide: algorithms, chords, the keyboard
         if let p = ge.algoLabel {
-            g.draw(LiveText("algorithm", size: 9, color: Theme.dim), at: p, anchor: .leading)
-            let a = clampIndex(shown(0), L.algos.count)
-            for (k, q) in ge.algos.enumerated() { button(g, q, L.algos[k], on: k == a) }
+            g.draw(LiveText(plaits ? "engine" : "algorithm", size: 9, color: Theme.dim), at: p, anchor: .leading)
+            let a = clampIndex(shown(0), algos.count)
+            for (k, q) in ge.algos.enumerated() { button(g, q, algos[k], on: k == a) }
         }
         if let p = ge.chordLabel {
             g.draw(LiveText("chords", size: 9, color: Theme.dim), at: p, anchor: .leading)
@@ -316,7 +320,7 @@ final class FiveBraidsDisplay: NativeDisplay {
         func idx(_ i: Int, _ n: Int) -> Int { min(max(Int(at(i).rounded()), 0), n - 1) }
         let b = L.base(k)
         return L.note(k, freq: at(b), root: idx(4, 12), scale: idx(5, L.scaleNames.count), chord: idx(7, L.chords.count + 1),
-                      croot: idx(8, 12), coct: Int(at(9).rounded())) + at(b + 1)
+                      croot: idx(8, 12), coct: Int(at(9).rounded())) + (idx(7, L.chords.count + 1) == 0 ? at(b + 1) : 0)
     }
 
     /// The value of voice k's setting s, in words: the note for freq, the setting's own words otherwise.
@@ -329,8 +333,8 @@ final class FiveBraidsDisplay: NativeDisplay {
             return L.notes[((n % 12) + 12) % 12] + "\(n / 12 - 1)"
         case 5: return abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))"
         case 7: return v >= 4990 ? "drone" : p.display(v)
-        case 9: return v >= 15.99 ? "off" : p.display(v)
-        case 10: return v.rounded() <= 1 ? "off" : "÷\(Int(v.rounded()))"
+        case 9 where !plaits: return v >= 15.99 ? "off" : p.display(v)
+        case 10 where !plaits: return v.rounded() <= 1 ? "off" : "÷\(Int(v.rounded()))"
         default: return p.display(v)
         }
     }
@@ -432,9 +436,9 @@ final class FiveBraidsDisplay: NativeDisplay {
         model.scheduleAutosave()
     }
     override func help(_ p: CGPoint, _ r: CGRect) -> (String, String)? {
-        ("five braids", "Each big bar is one voice's \(L.voiceParams[which]) — pick which setting with \"faders control\" "
+        (spec.name, "Each big bar is one voice's \(voiceParams[which]) — pick which setting with \"faders control\" "
          + "(or click a setting's name). Click a number to show that voice's rows. Drag a bar (⇧ for fine), double-click to reset. "
          + "Each voice's on / off switch sits at the foot of its column (on again plays it); inlets 1–5 bend each voice's pitch (an LFO for vibrato). "
-         + "Stretch the box taller for volume faders and every setting of every voice, wider for the algorithms, chords and keyboard.")
+         + "Stretch the box taller for volume faders and every setting of every voice, wider for the \(plaits ? "engines" : "algorithms"), chords and keyboard.")
     }
 }

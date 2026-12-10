@@ -31,6 +31,8 @@ jobs:
           python windows/tests/compare.py windows/tests/tape.mac.txt tape.txt
           & $r.FullName windows/tests/fivebraids.json 6 > fivebraids.txt
           python windows/tests/compare.py windows/tests/fivebraids.mac.txt fivebraids.txt
+          & $r.FullName windows/tests/fiveplaits.json 6 > fiveplaits.txt
+          python windows/tests/compare.py windows/tests/fiveplaits.mac.txt fiveplaits.txt
       - name: Package
         shell: pwsh
         run: |

@@ -4,6 +4,8 @@ import Foundation
 
 public enum FiveBraidsLayout {
     public static let voices = 5
+    /// the boxes built this way: five braids and five plaits share the layout, the view and the voice switches
+    public static let kinds: Set<String> = ["fivebraids", "fiveplaits"]
     public static let algos = ["csaw", "morph", "saw/sqr", "fold", "buzz", "sqr sub", "saw sub", "swarm", "comb",
                                "fm", "fb fm", "chaos fm", "pluck", "vosim", "vowel", "harmo", "noise", "twin pk", "toy"]
     /// what each voice has (the faders show one of these for all five at once)
@@ -343,7 +345,8 @@ final class FiveBraidsNode: DSPNode {
             let own = isConnected(connected, 2 + k) ? cvSemitones(inputs[2 + k][frames - 1]) : 0
             note += own
             readouts[15 + k] = own
-            note += params[b + 1]
+            // a chord plays its own notes: fine tune (free, off the scale) would pull a voice off it
+            if chord == 0 || np > 1 { note += params[b + 1] }
             readouts[k] = note
             s.targetHz = 440 * exp2f((note - 69) / 12)
             s.timbre = params[b + 2]; s.colour = params[b + 3]; s.level = params[b + 4]

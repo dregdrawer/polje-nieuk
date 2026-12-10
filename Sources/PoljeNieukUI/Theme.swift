@@ -308,7 +308,7 @@ enum BoxLayout {
         case "roll", "drums": return 410            // grid + outlet column beside it
         case "rack": return 480
         case "drumsynth": return 420
-        case "fivebraids": return 320
+        case "fivebraids", "fiveplaits": return 320
         case "fm": return 300
         case "plugin": return 240
         case "slider": return 200
@@ -411,7 +411,7 @@ enum BoxLayout {
 
     static func hasReadout(_ kind: String) -> Bool {
         ["clock", "looper", "grain", "rec", "comp", "limit", "repeat", "gain", "mix", "smix",
-         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "tape", "fivebraids"].contains(kind)
+         "sampler", "stretch", "peq", "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "tape", "fivebraids", "fiveplaits"].contains(kind)
     }
 
     /// Height of the live area under the ports (waveforms and curves are taller).
@@ -431,7 +431,7 @@ enum BoxLayout {
         case "knob": return 100
         case "rack": return 16 * 9 + 8 + 4 * 42 + 3 * 4 + 8
         case "drumsynth": return 4 * 14 + 8 + 42 + 8
-        case "fivebraids": return 22 + 28 + 90 + 16 + 26 + 4 + 36   // chord name, the voice numbers, faders, switches, edit one / all
+        case "fivebraids", "fiveplaits": return 22 + 28 + 90 + 16 + 26 + 4 + 36   // chord name, the voice numbers, faders, switches, edit one / all
         case "comp": return 92
         case "lfo": return 56
         case "fm": return 104                 // voice name, operators, the selected one's envelope
@@ -477,15 +477,15 @@ enum BoxLayout {
     }
 
     /// five braids: its voices' ▶ / on-off live in the display, under each voice
-    static func hasTriggerRow(_ spec: ModuleSpec) -> Bool { spec.kind != "fivebraids" && spec.params.contains { $0.isTrigger } }
+    static func hasTriggerRow(_ spec: ModuleSpec) -> Bool { !FiveBraidsLayout.kinds.contains(spec.kind) && spec.params.contains { $0.isTrigger } }
 
     /// Parameter indices drawn as rows (triggers share one button row above them).
     /// eq only shows the bands that are switched on.
     /// How many rows the box makes room for. samplerack / drumsynth: the most any pad's selection shows (the
     /// selected pad's rows plus other pads' rows with cables), so picking another pad doesn't resize the box.
     static func rowCount(_ spec: ModuleSpec, _ node: PatchNode) -> Int {
-        guard ["rack", "drumsynth", "fivebraids"].contains(spec.kind) else { return rowParams(spec, node).count }
-        let pads = spec.kind == "rack" ? RackLayout.pads : spec.kind == "fivebraids" ? FiveBraidsLayout.voices : DrumSynthLayout.voices
+        guard ["rack", "drumsynth", "fivebraids", "fiveplaits"].contains(spec.kind) else { return rowParams(spec, node).count }
+        let pads = spec.kind == "rack" ? RackLayout.pads : FiveBraidsLayout.kinds.contains(spec.kind) ? FiveBraidsLayout.voices : DrumSynthLayout.voices
         var n = node, most = 0
         for k in 0..<pads { n.params["sel"] = Float(k); most = max(most, rowParams(spec, n).count) }
         return most
@@ -546,7 +546,7 @@ enum BoxLayout {
             return (0..<DrumSynthLayout.globals).map { $0 } + (b..<b + n).map { $0 }
                 + all.filter { $0 >= DrumSynthLayout.globals && !($0 >= b && $0 < b + n) && patched.contains(kParamPortBase + $0) }
         }
-        if spec.kind == "fivebraids" {
+        if FiveBraidsLayout.kinds.contains(spec.kind) {
             // the shared rows, then the selected voice's (the faders show one setting of all five)
             let sel = min(max(Int((node.params["sel"] ?? 0).rounded()), 0), FiveBraidsLayout.voices - 1)
             let b = FiveBraidsLayout.base(sel), n = FiveBraidsLayout.perVoice, g = FiveBraidsLayout.globals
@@ -609,7 +609,7 @@ enum BoxLayout {
 
     /// five braids: the voices' own ins and outs sit beside the faders, in the display's gutters, instead of five
     /// more port rows (at every size: the rows only left a gap above the display)
-    static func fiveBraidsCompact(_ node: PatchNode) -> Bool { node.kind == "fivebraids" && !node.collapsed }
+    static func fiveBraidsCompact(_ node: PatchNode) -> Bool { FiveBraidsLayout.kinds.contains(node.kind) && !node.collapsed }
     static let fiveBraidsGutter: CGFloat = 14
     /// voice k's port, from the display's top: straight on under pitch / trig and L / R, one port row apart, the
     /// display starting beside them

@@ -371,7 +371,7 @@ struct TopBar: View, Equatable {
     private var topBar: some View {
         ViewThatFits(in: .horizontal) {
             barContent(compact: false)
-            barContent(compact: false, stats: false)        // device names stay; status and cpu text go first
+            barContent(compact: false, stats: false)        // device names stay; the status text goes first
             barContent(compact: true)
             ScrollView(.horizontal, showsIndicators: false) { barContent(compact: true) }
         }
@@ -461,8 +461,9 @@ struct TopBar: View, Equatable {
                     TempoField(model: model)            // kept in the compact bar too, so it's always settable
                 }
                 // the cpu figure is drawn natively: as a SwiftUI text, its update every second re-laid-out the
-                // whole window (20–100 ms) — a box being dragged then jumped
-                if !compact && stats {
+                // whole window (20–100 ms) — a box being dragged then jumped. Kept in every layout (the iPad's
+                // bar is always short of room, and this is the number to watch there)
+                do {
                     BarLiveText(width: 54, signature: { Int(fin(model.appCPU) * 100) }) {
                         (String(format: "cpu %3.0f%%", min(fin(model.appCPU) * 100, 999)), model.appCPU > 0.85 ? Theme.rec : Theme.dim)
                     }

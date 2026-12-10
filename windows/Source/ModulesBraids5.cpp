@@ -269,7 +269,7 @@ void FiveBraidsNode::process(int frames, const float* const* in, uint64_t con, P
         float own = isConnected(con, 2 + k) ? cvSemitones(in[2 + k][frames - 1]) : 0.0f;   // the voice's own pitch inlet
         n += own;
         readouts[size_t(15 + k)] = own;                                              // the freq fader shows it
-        n += params[size_t(b + 1)];
+        if (chord == 0 || np > 1) n += params[size_t(b + 1)];   // a chord plays its own notes: fine tune would pull a voice off it
         readouts[size_t(k)] = n;
         s.targetHz = 440 * std::exp2((n - 69) / 12);
         s.timbre = params[size_t(b + 2)]; s.colour = params[size_t(b + 3)]; s.level = params[size_t(b + 4)];
@@ -310,6 +310,7 @@ void FiveBraidsNode::process(int frames, const float* const* in, uint64_t con, P
 
 Factory factoryBraids5(const std::string& k) {
     if (k == "fivebraids") return make<FiveBraidsNode>();
+    if (k == "fiveplaits") return make<FivePlaitsNode>();
     return nullptr;
 }
 

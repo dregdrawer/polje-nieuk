@@ -405,7 +405,7 @@ float width(const std::string& k) {
     if (k == "roll" || k == "drums") return 410;
     if (k == "rack") return 480;
     if (k == "drumsynth") return 420;
-    if (k == "fivebraids") return 320;
+    if (isFive(k)) return 320;
     if (k == "slider") return 200;
     if (k == "knob") return 240;
     if (k == "comp") return 240;
@@ -473,7 +473,7 @@ float readoutHeight(const PatchNode& n) {
 std::pair<bool, bool> resizable(const std::string& k) { return { k != "in" && k != "out", readoutHeight(k) > 0 }; }
 bool hasReadout(const std::string& k) {
     static const std::set<std::string> s { "clock", "looper", "grain", "rec", "comp", "limit", "repeat", "gain", "mix", "sampler", "stretch", "peq",
-        "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "smix", "tape", "fivebraids" };
+        "keys", "seq", "turing", "roll", "drums", "slider", "knob", "lfo", "rack", "drumsynth", "scope", "wave", "chord", "fm", "plugin", "midi", "arrange", "smix", "tape", "fivebraids", "fiveplaits" };
     return s.count(k) > 0;
 }
 float readoutHeight(const std::string& k) {
@@ -500,7 +500,7 @@ float readoutHeight(const std::string& k) {
     if (k == "clock") return 40;
     if (k == "scope") return 160;
     if (k == "wave") return 170;
-    if (k == "fivebraids") return 22 + 28 + 90 + 16 + 26 + 4 + 36;   // chord name, the voice numbers, faders, switches, edit one / all
+    if (isFive(k)) return 22 + 28 + 90 + 16 + 26 + 4 + 36;   // chord name, the voice numbers, faders, switches, edit one / all
     if (k == "chord") return 58;
     return hasReadout(k) ? readout : 0;
 }
@@ -542,7 +542,7 @@ Ports ports(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) {
 }
 
 // five braids: its voices' triggers / switches live in the display, under each voice
-bool hasTriggerRow(const ModuleSpec& s) { if (s.kind == "fivebraids") return false; for (auto& p : s.params) if (p.isTrigger()) return true; return false; }
+bool hasTriggerRow(const ModuleSpec& s) { if (isFive(s.kind)) return false; for (auto& p : s.params) if (p.isTrigger()) return true; return false; }
 
 std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
     std::vector<int> all;
@@ -600,7 +600,7 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
         for (int i : all) if (i >= globals && !(i >= b && i < b + shown) && patched.count(kParamPortBase + i)) r.push_back(i);
         return r;
     }
-    if (s.kind == "fivebraids") {
+    if (isFive(s.kind)) {
         // the shared rows, then the selected voice's (the faders show one setting of all five)
         int sel = std::clamp(int(std::round(param(n, "sel", 0))), 0, FiveBraidsLayout::voices - 1);
         int b = FiveBraidsLayout::base(sel), g = FiveBraidsLayout::globals, pv = FiveBraidsLayout::perVoice;
@@ -622,7 +622,7 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
     return r;
 }
 
-bool fiveBraidsCompact(const PatchNode& n) { return n.kind == "fivebraids" && !n.collapsed; }
+bool fiveBraidsCompact(const PatchNode& n) { return isFive(n.kind) && !n.collapsed; }
 float fiveBraidsPortY(int k) { return float(k) * portRow + portRow / 2 - 3; }   // straight on under pitch / trig, L / R
 
 int portRows(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) {
@@ -651,9 +651,9 @@ float height(const PatchNode& n, const ModuleSpec& s, const HardwareCounts& hw) 
     }
     // samplerack / drumsynth: room for the most any pad's selection shows, so picking another pad doesn't resize the box
     int rows = int(rowParams(s, n).size());
-    if (s.kind == "rack" || s.kind == "drumsynth" || s.kind == "fivebraids") {
+    if (s.kind == "rack" || s.kind == "drumsynth" || isFive(s.kind)) {
         auto m = n;
-        for (int k = 0; k < (s.kind == "rack" ? RackLayout::pads : s.kind == "fivebraids" ? FiveBraidsLayout::voices : DrumSynthLayout::voices); ++k) { m.params["sel"] = float(k); rows = std::max(rows, int(rowParams(s, m).size())); }
+        for (int k = 0; k < (s.kind == "rack" ? RackLayout::pads : isFive(s.kind) ? FiveBraidsLayout::voices : DrumSynthLayout::voices); ++k) { m.params["sel"] = float(k); rows = std::max(rows, int(rowParams(s, m).size())); }
     }
     rows += hasTriggerRow(s) ? 1 : 0;
     return header + bodyHeight(n, s, hw) + (rows > 0 ? float(rows) * row + 4 : 0) + 4;

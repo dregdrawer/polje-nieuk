@@ -1,0 +1,489 @@
+{
+  "cables": [
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "B05E0E91-187C-4607-9939-4F58019EA43D",
+      "toNode": "90F80BE4-863C-49AB-A7EC-0616F49F0699",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "23E8FE3D-7529-46DD-A002-BA8086E3128E",
+      "toNode": "2570AC06-52CF-4B0C-BC1C-F5F51BA35D80",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "03346023-A9C4-4FB6-AEB8-75FE9EB9A22A",
+      "toNode": "9409FD75-168B-4BCE-9AB7-317D064B4442",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "129DCFCF-648C-4E7E-B783-39296DDDF840",
+      "toNode": "DF3F66CF-9467-44FB-AA37-ECC34405E0A9",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "C03FFA79-59D3-4AF0-A54B-738B0392E6CD",
+      "toNode": "36426D24-68A3-424A-A3A7-18AEC3523BA9",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "247B23B6-F7A0-4D92-A080-E197BE0E552D",
+      "toNode": "A8A3523C-643F-4E02-966D-676F496C780D",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "A5151160-C3A5-4D48-8CD5-C45CDBBF1028",
+      "toNode": "620582D5-2E45-4DE5-B8D2-EAC06FE1D061",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "069767FC-B9C5-4282-A4F3-B449DE3F9447",
+      "toNode": "1AEE0D5F-ED7D-45F0-AEA5-177F3B785CAB",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "261CF1BE-CAFA-4A01-A255-9F583E41A268",
+      "toNode": "D9CCAD92-B148-4DEC-837C-DF109218F361",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "0E759DD1-8733-4CB8-954A-47D98CF564AF",
+      "toNode": "DD94D46A-C73D-46A5-828B-EDB6838B74ED",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "273BE3AA-1DA7-461E-9549-BD09ABC4144F",
+      "toNode": "ACFD855B-6DA5-48EC-9D66-C4A473C227CE",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "76D4F971-3A45-45B1-85C3-C0E32D4E5C92",
+      "toNode": "EDB021FC-52E0-4F67-A448-ECE087A68CC1",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "7673B016-70BC-4CA1-9FDC-35536258D63F",
+      "toNode": "01E4B747-5744-4CE5-B4C3-8427C55B51E8",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "E9616D18-8370-4521-A011-8A3DB790E479",
+      "toNode": "B20D2318-9DA1-45D1-B55E-D66BAFAA719F",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "CDD0B2EA-F675-41E0-B458-D13C05202A06",
+      "toNode": "35ED2355-0046-4A8B-AF0E-48D77967AA21",
+      "toPort": 1
+    },
+    {
+      "fromNode": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "fromPort": 0,
+      "id": "9AB2AB96-8608-428A-A182-1E46EFBBC218",
+      "toNode": "F790FEC4-4EF3-4A61-AE53-29B48F1E39F7",
+      "toPort": 1
+    },
+    {
+      "fromNode": "9A8C772F-1829-4DD1-B26C-AF16664EB8C7",
+      "fromPort": 0,
+      "id": "896BD5CF-4330-4B88-B33F-1487C5FB1A58",
+      "toNode": "90F80BE4-863C-49AB-A7EC-0616F49F0699",
+      "toPort": 4
+    },
+    {
+      "fromNode": "9409FD75-168B-4BCE-9AB7-317D064B4442",
+      "fromPort": 4,
+      "id": "0B2E0D3D-1E44-4497-AF89-BCC3CCDAB656",
+      "toNode": "E47D8AAE-551B-4B57-93C8-9F6FA9574DAB",
+      "toPort": 0
+    }
+  ],
+  "nodes": [
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "8CC66A28-AA75-47FF-8A4D-CEF90F61AE4A",
+      "kind": "lfo",
+      "params": {
+        "depth": 0.25,
+        "offset": 0.0,
+        "rate": 2.0,
+        "shape": 3
+      },
+      "x": 0,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "90F80BE4-863C-49AB-A7EC-0616F49F0699",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 0,
+        "chord": 0,
+        "croot": 0,
+        "glide": 50,
+        "h3": 0.2,
+        "m2": 0.7,
+        "t1": 0.3
+      },
+      "x": 200,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "2570AC06-52CF-4B0C-BC1C-F5F51BA35D80",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 1,
+        "c1": 0.0,
+        "c3": 0.9,
+        "chord": 6,
+        "croot": 1,
+        "d1": 800,
+        "d3": 200,
+        "glide": 0,
+        "h3": 0.24000000000000002,
+        "m2": 0.7,
+        "t1": 0.32999999999999996
+      },
+      "x": 600,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "9409FD75-168B-4BCE-9AB7-317D064B4442",
+      "kind": "fiveplaits",
+      "params": {
+        "a2": 20,
+        "algo": 2,
+        "chord": 12,
+        "croot": 2,
+        "d2": 400,
+        "e2": 0.6,
+        "glide": 0,
+        "h3": 0.28,
+        "m2": 0.7,
+        "t1": 0.36
+      },
+      "x": 1000,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "DF3F66CF-9467-44FB-AA37-ECC34405E0A9",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 3,
+        "chord": 18,
+        "croot": 3,
+        "glide": 50,
+        "h3": 0.32,
+        "m2": 0.7,
+        "t1": 0.39
+      },
+      "x": 1400,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "36426D24-68A3-424A-A3A7-18AEC3523BA9",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 4,
+        "chord": 24,
+        "croot": 4,
+        "glide": 0,
+        "h3": 0.36,
+        "m2": 0.7,
+        "t1": 0.42
+      },
+      "x": 200,
+      "y": 500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "A8A3523C-643F-4E02-966D-676F496C780D",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 5,
+        "c1": 0.0,
+        "c3": 0.9,
+        "chord": 0,
+        "croot": 5,
+        "d1": 800,
+        "d3": 200,
+        "glide": 0,
+        "h3": 0.4,
+        "m2": 0.7,
+        "t1": 0.44999999999999996
+      },
+      "x": 600,
+      "y": 500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "620582D5-2E45-4DE5-B8D2-EAC06FE1D061",
+      "kind": "fiveplaits",
+      "params": {
+        "a2": 20,
+        "algo": 6,
+        "chord": 6,
+        "croot": 6,
+        "d2": 400,
+        "e2": 0.6,
+        "glide": 50,
+        "h3": 0.44,
+        "m2": 0.7,
+        "t1": 0.48
+      },
+      "x": 1000,
+      "y": 500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "1AEE0D5F-ED7D-45F0-AEA5-177F3B785CAB",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 7,
+        "chord": 12,
+        "croot": 7,
+        "glide": 0,
+        "h3": 0.48000000000000004,
+        "m2": 0.7,
+        "t1": 0.51
+      },
+      "x": 1400,
+      "y": 500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "D9CCAD92-B148-4DEC-837C-DF109218F361",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 8,
+        "chord": 18,
+        "croot": 8,
+        "glide": 0,
+        "h3": 0.52,
+        "m2": 0.7,
+        "t1": 0.54
+      },
+      "x": 200,
+      "y": 1000
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "DD94D46A-C73D-46A5-828B-EDB6838B74ED",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 9,
+        "c1": 0.0,
+        "c3": 0.9,
+        "chord": 24,
+        "croot": 9,
+        "d1": 800,
+        "d3": 200,
+        "glide": 50,
+        "h3": 0.56,
+        "m2": 0.7,
+        "t1": 0.5700000000000001
+      },
+      "x": 600,
+      "y": 1000
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "ACFD855B-6DA5-48EC-9D66-C4A473C227CE",
+      "kind": "fiveplaits",
+      "params": {
+        "a2": 20,
+        "algo": 10,
+        "chord": 0,
+        "croot": 10,
+        "d2": 400,
+        "e2": 0.6,
+        "glide": 0,
+        "h3": 0.6000000000000001,
+        "m2": 0.7,
+        "t1": 0.6
+      },
+      "x": 1000,
+      "y": 1000
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "EDB021FC-52E0-4F67-A448-ECE087A68CC1",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 11,
+        "chord": 6,
+        "croot": 11,
+        "glide": 0,
+        "h3": 0.64,
+        "m2": 0.7,
+        "t1": 0.6299999999999999
+      },
+      "x": 1400,
+      "y": 1000
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "01E4B747-5744-4CE5-B4C3-8427C55B51E8",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 12,
+        "chord": 12,
+        "croot": 0,
+        "glide": 50,
+        "h3": 0.6799999999999999,
+        "m2": 0.7,
+        "t1": 0.6599999999999999
+      },
+      "x": 200,
+      "y": 1500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "B20D2318-9DA1-45D1-B55E-D66BAFAA719F",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 13,
+        "c1": 0.0,
+        "c3": 0.9,
+        "chord": 18,
+        "croot": 1,
+        "d1": 800,
+        "d3": 200,
+        "glide": 0,
+        "h3": 0.72,
+        "m2": 0.7,
+        "t1": 0.69
+      },
+      "x": 600,
+      "y": 1500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "35ED2355-0046-4A8B-AF0E-48D77967AA21",
+      "kind": "fiveplaits",
+      "params": {
+        "a2": 20,
+        "algo": 14,
+        "chord": 24,
+        "croot": 2,
+        "d2": 400,
+        "e2": 0.6,
+        "glide": 0,
+        "h3": 0.76,
+        "m2": 0.7,
+        "t1": 0.72
+      },
+      "x": 1000,
+      "y": 1500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "F790FEC4-4EF3-4A61-AE53-29B48F1E39F7",
+      "kind": "fiveplaits",
+      "params": {
+        "algo": 15,
+        "chord": 0,
+        "croot": 3,
+        "glide": 50,
+        "h3": 0.8,
+        "m2": 0.7,
+        "t1": 0.75
+      },
+      "x": 1400,
+      "y": 1500
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "9A8C772F-1829-4DD1-B26C-AF16664EB8C7",
+      "kind": "lfo",
+      "params": {
+        "depth": 0.05,
+        "offset": 0.0,
+        "rate": 5.0,
+        "shape": 0
+      },
+      "x": 0,
+      "y": 0
+    },
+    {
+      "bypassed": false,
+      "collapsed": false,
+      "data": {},
+      "id": "E47D8AAE-551B-4B57-93C8-9F6FA9574DAB",
+      "kind": "scope",
+      "params": {},
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "version": 1
+}

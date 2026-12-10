@@ -1115,7 +1115,7 @@ public final class AppModel: ObservableObject {
         patch.nodes[i].params[key] = value
         host.node(id)?.base[index] = value
         followSync(i, id, spec, key)
-        if spec.kind == "fivebraids" { spreadVoices(id, i, spec, index, from: before, to: value) }
+        if FiveBraidsLayout.kinds.contains(spec.kind) { spreadVoices(id, i, spec, index, from: before, to: value) }
         switch (spec.kind, key) {
         case ("sampler", "sens"):
             scheduleAnalysis(id)
@@ -1393,7 +1393,7 @@ public final class AppModel: ObservableObject {
 
     /// A box's trigger button clicked. five braids: its 1–5 switch the voice off / on (on again plays it).
     func pressTrigger(_ id: UUID, _ index: Int) {
-        if let n = patch.nodes.first(where: { $0.id == id }), n.kind == "fivebraids", let spec = ModuleRegistry.spec(n.kind) {
+        if let n = patch.nodes.first(where: { $0.id == id }), FiveBraidsLayout.kinds.contains(n.kind), let spec = ModuleRegistry.spec(n.kind) {
             let k = index - FiveBraidsLayout.trigIndex(0), oi = FiveBraidsLayout.onIndex(k)
             guard k >= 0, k < FiveBraidsLayout.voices, oi < spec.params.count else { fire(id, index); return }
             let on = value(n, oi, spec) > 0.5
@@ -1407,7 +1407,7 @@ public final class AppModel: ObservableObject {
 
     /// Whether a trigger button shows lit / unlit (five braids' voice switches); nil: an ordinary trigger.
     func triggerLit(_ node: PatchNode, _ spec: ModuleSpec, _ index: Int) -> Bool? {
-        guard node.kind == "fivebraids" else { return nil }
+        guard FiveBraidsLayout.kinds.contains(node.kind) else { return nil }
         let oi = FiveBraidsLayout.onIndex(index - FiveBraidsLayout.trigIndex(0))
         return oi < spec.params.count ? value(node, oi, spec) > 0.5 : nil
     }
@@ -2101,6 +2101,12 @@ public final class AppModel: ObservableObject {
     /// start of the chain (followed back through effects): "wave", "wave pan"; the number when nothing's patched.
     func rowSpec(_ n: PatchNode, _ spec: ModuleSpec, _ i: Int) -> ParamSpec {
         var ps = spec.params[i]
+        // five braids / plaits editing all voices: a row is that setting of every voice, so no voice number
+        if FiveBraidsLayout.kinds.contains(n.kind), (n.params["all"] ?? 0) > 0.5, let (v, _) = FiveBraidsLayout.voiceSetting(i) {
+            let prefix = "\(v + 1) "
+            if ps.name.hasPrefix(prefix) { ps.name.removeFirst(prefix.count) }
+            return ps
+        }
         guard n.kind == "mix" || n.kind == "smix", i >= 1, i < MixerLayout.masterIndex else { return ps }
         let k = (i - 1) / 2
         let ports = n.kind == "smix" ? [2 * k, 2 * k + 1] : [k]

@@ -945,8 +945,8 @@ float AppModel::value(const PatchNode& n, int i, const ModuleSpec& s) const { re
 
 void AppModel::pressTrigger(const juce::String& id, int index) {
     int i = this->index(id);
-    if (i >= 0 && patch.nodes[size_t(i)].kind == "fivebraids") {
-        auto* spec = Registry::spec("fivebraids");
+    if (i >= 0 && isFive(patch.nodes[size_t(i)].kind)) {
+        auto* spec = Registry::spec(patch.nodes[size_t(i)].kind);
         int k = index - FiveBraidsLayout::trigIndex(0), oi = FiveBraidsLayout::onIndex(k);
         if (spec && k >= 0 && k < FiveBraidsLayout::voices && oi < int(spec->params.size())) {
             bool on = value(patch.nodes[size_t(i)], oi, *spec) > 0.5f;
@@ -992,7 +992,7 @@ void AppModel::setParam(const juce::String& id, int idx, float v, bool linked) {
     patch.nodes[size_t(i)].params[key] = v;
     if (auto* d = node(id)) d->base[size_t(idx)] = v;
     followSync(i, id, *spec, key);
-    if (spec->kind == "fivebraids") spreadVoices(id, i, *spec, idx, before, v);
+    if (isFive(spec->kind)) spreadVoices(id, i, *spec, idx, before, v);
     if (spec->kind == "sampler" && key == "sens") { analyzeID = id; analyzeAt = now() + 0.15; }
     if (spec->kind == "peq" && key == "bands") {
         int n = ParametricEQ::bandCount(v);
@@ -1731,6 +1731,16 @@ void AppModel::copyBuffer(const juce::String& src, const juce::String& dst) {
 
 ParamSpec AppModel::rowSpec(const PatchNode& n, const ModuleSpec& spec, int i) const {
     auto ps = spec.params[size_t(i)];
+    // five braids / plaits editing all voices: a row is that setting of every voice, so no voice number
+    if (isFive(n.kind) && i >= FiveBraidsLayout::globals && i < FiveBraidsLayout::base(FiveBraidsLayout::voices)) {
+        auto it = n.params.find("all");
+        if (it != n.params.end() && it->second > 0.5f) {
+            int v = (i - FiveBraidsLayout::globals) / FiveBraidsLayout::perVoice;
+            std::string prefix = std::to_string(v + 1) + " ";
+            if (ps.name.rfind(prefix, 0) == 0) ps.name = ps.name.substr(prefix.size());
+        }
+        return ps;
+    }
     if ((n.kind != "mix" && n.kind != "smix") || i < 1 || i >= MixerLayout::masterIndex) return ps;
     int k = (i - 1) / 2;
     std::vector<int> ports = n.kind == "smix" ? std::vector<int> { 2 * k, 2 * k + 1 } : std::vector<int> { k };
