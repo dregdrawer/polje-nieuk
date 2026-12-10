@@ -73,7 +73,7 @@ public enum DefaultPatch {
         // in grows with the interface's channel count, so it sits under the clock and has room below
         let clock = PatchNode(kind: "clock", x: 30, y: 40)
         let hwIn = PatchNode(kind: "in", x: 30, y: 260)
-        let mix = PatchNode(kind: "mix", x: 230, y: 40)
+        let mix = PatchNode(kind: "smix", x: 230, y: 40)
         let hwOut = PatchNode(kind: "out", x: 470, y: 40)
         p.nodes = [hwIn, clock, mix, hwOut]
         return p

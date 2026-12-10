@@ -2108,7 +2108,7 @@ if ProcessInfo.processInfo.environment["BENCH"] == "1" {
 print("Starter patch")
 do {
     let p = DefaultPatch.builtIn()
-    check(p.nodes.map(\.kind).sorted() == ["clock", "in", "mix", "out"], "starter patch is in~, clock, mix~, out~ (\(p.nodes.map(\.kind)))")
+    check(p.nodes.map(\.kind).sorted() == ["clock", "in", "out", "smix"], "starter patch is in~, clock, stereo mix, out~ (\(p.nodes.map(\.kind)))")
     check(p.cables.isEmpty, "and nothing is patched")
     let h = GraphHost(sampleRate: sr); h.load(p)
     check(p.nodes.allSatisfy { h.node($0.id) != nil }, "it loads")

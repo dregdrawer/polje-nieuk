@@ -331,7 +331,7 @@ std::optional<Patch> loadUserDefault() { return read(defaultFile()); }
 Patch builtIn() {
     Patch p;
     auto make = [](const char* k, double x, double y) { PatchNode n; n.id = Patch::newID(); n.kind = k; n.x = x; n.y = y; return n; };
-    auto clock = make("clock", 30, 40), hwIn = make("in", 30, 260), mix = make("mix", 230, 40), hwOut = make("out", 470, 40);
+    auto clock = make("clock", 30, 40), hwIn = make("in", 30, 260), mix = make("smix", 230, 40), hwOut = make("out", 470, 40);
     p.nodes = { hwIn, clock, mix, hwOut };
     return p;
 }
