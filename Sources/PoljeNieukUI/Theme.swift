@@ -190,14 +190,14 @@ enum Theme {
     private static var rawString: Color { textMode && win != nil ? win!.text : code ? term.string : rawText }
     static var comment: Color { inked(rawComment) }
     private static var rawComment: Color { textMode && win != nil ? win!.faint : code ? term.comment : rawDim }
-    // piano keys keep looking like a piano in both schemes
-    // (terminal / hud: the keys in the screen's own greys, outlined very pale)
-    static var keyWhite: Color { code ? box : (boxIsLight ? .white : Color(white: 0.92).opacity(0.85)) }
-    static var keyBlack: Color { code ? text.opacity(0.35) : (boxIsLight ? Color(white: 0.15) : .black) }
-    static var keyWhiteLit: Color { code ? text.opacity(0.55) : (boxIsLight ? Color(white: 0.62) : Color(white: 0.5)) }
-    static var keyBlackLit: Color { code ? text.opacity(0.8) : (boxIsLight ? Color(white: 0.5) : Color(white: 0.92).opacity(0.75)) }
+    // piano keys in every skin: the white keys the box's own colour (the windows colour), the black keys and
+    // the lines between them in the ink's greys
+    static var keyWhite: Color { box }
+    static var keyBlack: Color { text.opacity(0.35) }
+    static var keyWhiteLit: Color { text.opacity(0.55) }
+    static var keyBlackLit: Color { text.opacity(0.8) }
     /// the outline between keys
-    static var keyGap: Color { code ? faint.opacity(0.55) : (boxIsLight ? border : box) }
+    static var keyGap: Color { faint.opacity(0.55) }
 
     // the only colours
     static let rec = Color(red: 1.0, green: 0.23, blue: 0.2)

@@ -202,11 +202,13 @@ juce::Colour comment() { return inked(termInk() ? windowPalette()->faint : code(
 // terminal: a faint tint of the ink, not a dark band
 juce::Colour shade() { if (textMode()) return text().withAlpha(boxIsLight() ? 0.035f : 0.045f); return boxIsLight() ? juce::Colours::black.withAlpha(0.06f) : juce::Colours::black.withAlpha(0.35f); }
 juce::Colour note() { return code() ? text().withMultipliedAlpha(inkAlpha(0.5f)) : text(); }
-juce::Colour keyWhite() { return code() ? box() : boxIsLight() ? juce::Colours::white : white(0.92f, 0.85f); }
-juce::Colour keyBlack() { return code() ? text().withMultipliedAlpha(0.35f) : boxIsLight() ? white(0.15f) : juce::Colours::black; }
-juce::Colour keyWhiteLit() { return code() ? text().withMultipliedAlpha(0.55f) : boxIsLight() ? white(0.62f) : white(0.5f); }
-juce::Colour keyBlackLit() { return code() ? text().withMultipliedAlpha(0.8f) : boxIsLight() ? white(0.5f) : white(0.92f, 0.75f); }
-juce::Colour keyGap() { return code() ? faint().withMultipliedAlpha(0.55f) : boxIsLight() ? border() : box(); }
+// piano keys in every skin: the white keys the box's own colour (the windows colour), the black keys and the lines
+// between them in the ink's greys
+juce::Colour keyWhite() { return box(); }
+juce::Colour keyBlack() { return text().withMultipliedAlpha(0.35f); }
+juce::Colour keyWhiteLit() { return text().withMultipliedAlpha(0.55f); }
+juce::Colour keyBlackLit() { return text().withMultipliedAlpha(0.8f); }
+juce::Colour keyGap() { return faint().withMultipliedAlpha(0.55f); }
 juce::Colour meterGreen() { return skin == 2 ? term().dim : textMode() ? fill() : juce::Colour::fromFloatRGBA(0.25f, 0.85f, 0.35f, 1.0f); }
 juce::Colour meterYellow() { return skin == 2 ? term().text : textMode() ? dim() : juce::Colour::fromFloatRGBA(1.0f, 0.82f, 0.2f, 1.0f); }
 juce::Colour meterRed() { return skin == 2 ? term().selected : juce::Colour::fromFloatRGBA(1.0f, 0.23f, 0.2f, 1.0f); }
