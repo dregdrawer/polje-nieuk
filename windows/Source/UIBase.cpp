@@ -607,9 +607,11 @@ std::vector<int> rowParams(const ModuleSpec& s, const PatchNode& n) {
         int sel = std::clamp(int(std::round(param(n, "sel", 0))), 0, FiveBraidsLayout::voices - 1);
         int b = FiveBraidsLayout::base(sel), g = FiveBraidsLayout::globals, pv = FiveBraidsLayout::perVoice;
         std::vector<int> r;
+        int oct = FiveBraidsLayout::octIndex < int(s.params.size()) ? FiveBraidsLayout::octIndex : -1;
         for (int k = 0; k < g; ++k) r.push_back(k);
+        if (oct >= 0) r.push_back(oct);                       // the octave sits with the shared rows
         for (int k = b; k < b + pv; ++k) r.push_back(k);
-        for (int i : all) if (i >= g && !(i >= b && i < b + pv) && patched.count(kParamPortBase + i)) r.push_back(i);
+        for (int i : all) if (i >= g && !(i >= b && i < b + pv) && i != oct && patched.count(kParamPortBase + i)) r.push_back(i);
         return r;
     }
     if (s.kind == "slider" || s.kind == "knob") {

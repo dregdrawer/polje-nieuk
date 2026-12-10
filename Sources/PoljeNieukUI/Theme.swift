@@ -551,8 +551,9 @@ enum BoxLayout {
             let sel = min(max(Int((node.params["sel"] ?? 0).rounded()), 0), FiveBraidsLayout.voices - 1)
             let b = FiveBraidsLayout.base(sel), n = FiveBraidsLayout.perVoice, g = FiveBraidsLayout.globals
             let patched = usage[node.id]?.ins ?? []
-            return (0..<g).map { $0 } + (b..<b + n).map { $0 }
-                + all.filter { $0 >= g && !($0 >= b && $0 < b + n) && patched.contains(kParamPortBase + $0) }
+            let oct = FiveBraidsLayout.octIndex < spec.params.count ? [FiveBraidsLayout.octIndex] : []
+            return (0..<g).map { $0 } + oct + (b..<b + n).map { $0 }
+                + all.filter { $0 >= g && !($0 >= b && $0 < b + n) && !oct.contains($0) && patched.contains(kParamPortBase + $0) }
         }
         if spec.kind == "slider" || spec.kind == "knob" {
             // the controls themselves live in the display; their rows appear only while CV is patched into them

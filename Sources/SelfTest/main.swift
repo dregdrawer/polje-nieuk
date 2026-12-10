@@ -2606,6 +2606,13 @@ do {
     let (n1, _) = runSource("fiveplaits", params: fine, seconds: 0.1)
     let chord = (0..<5).map { Int(n1.readouts[$0].rounded()) }
     check(chord == [45, 60, 64, 67, 69], "five plaits~ chord Am7 sets the voices, fine tune ignored: \(chord)")
+    // octave: every voice, chord or not, whole octaves up or down
+    let (n2, _) = runSource("fiveplaits", params: ["oct": -2], seconds: 0.1)
+    let low = (0..<5).map { Int(n2.readouts[$0].rounded()) }
+    check(low == [24, 27, 31, 36, 39], "five plaits~ octave −2 drops every voice two octaves: \(low)")
+    let (n3, _) = runSource("fivebraids", params: ["chord": 12, "croot": 9, "oct": 1], seconds: 0.1)
+    let up = (0..<5).map { Int(n3.readouts[$0].rounded()) }
+    check(up == [57, 72, 76, 79, 81], "five braids~ octave +1 lifts the chord: \(up)")
 }
 
 print("five braids")

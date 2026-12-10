@@ -321,6 +321,7 @@ final class FiveBraidsDisplay: NativeDisplay {
         let b = L.base(k)
         return L.note(k, freq: at(b), root: idx(4, 12), scale: idx(5, L.scaleNames.count), chord: idx(7, L.chords.count + 1),
                       croot: idx(8, 12), coct: Int(at(9).rounded())) + (idx(7, L.chords.count + 1) == 0 ? at(b + 1) : 0)
+            + 12 * (L.octIndex < spec.params.count ? at(L.octIndex).rounded() : 0)
     }
 
     /// The value of voice k's setting s, in words: the note for freq, the setting's own words otherwise.

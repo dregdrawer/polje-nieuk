@@ -169,7 +169,8 @@ public:
         auto idx = [this](int i, int n) { return std::clamp(int(std::round(value(i))), 0, n - 1); };
         int b = L::base(k);
         return L::note(k, value(b), idx(4, 12), idx(5, int(L::scaleNames.size())), idx(7, int(L::chords.size()) + 1),
-                       idx(8, 12), int(std::round(value(9)))) + (idx(7, int(L::chords.size()) + 1) == 0 ? value(b + 1) : 0.0f);
+                       idx(8, 12), int(std::round(value(9)))) + (idx(7, int(L::chords.size()) + 1) == 0 ? value(b + 1) : 0.0f)
+            + 12 * (L::octIndex < int(spec.params.size()) ? std::round(value(L::octIndex)) : 0.0f);
     }
     float norm(int i) { return spec.params[size_t(i)].normalized(shown(i)); }
     /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).

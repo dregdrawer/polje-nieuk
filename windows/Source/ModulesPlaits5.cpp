@@ -312,6 +312,7 @@ void FivePlaitsNode::process(int frames, const float* const* in, uint64_t con, P
     m.gk = glide < 0.002f ? 0.003f : 1 - std::exp(-1 / (glide * m.sr));
     int chord = clampIndex(params[7], int(L::chords.size()) + 1), croot = clampIndex(params[8], 12);
     int coct = int(std::round(params[9]));
+    float octave = L::octIndex < int(params.size()) ? 12 * std::round(params[size_t(L::octIndex)]) : 0.0f;
     bool hasPitch = isConnected(con, 0), hasTrig = isConnected(con, 1);
     int np = hasPitch ? std::max(inVoices[0], 1) : 1;
     for (int k = 0; k < L::voices; ++k) {
@@ -320,6 +321,7 @@ void FivePlaitsNode::process(int frames, const float* const* in, uint64_t con, P
         float n;
         if (hasPitch && np > 1) n = 60 + cvSemitones(voice(in[0], k % np)[frames - 1]);
         else n = L::note(k, params[size_t(b)], root, scale, chord, croot, coct, hasPitch ? cvSemitones(in[0][frames - 1]) : 0);
+        n += octave;
         float own = isConnected(con, 2 + k) ? cvSemitones(in[2 + k][frames - 1]) : 0.0f;
         n += own;
         readouts[size_t(15 + k)] = own;

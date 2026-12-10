@@ -22,6 +22,8 @@ public enum FiveBraidsLayout {
     public static func onIndex(_ v: Int) -> Int { globals + voices * perVoice + voices + v }
     /// the switch under the keyboard: a change to one voice's setting moves the same setting of every voice
     public static let allIndex = globals + voices * perVoice + 2 * voices
+    /// every voice up or down whole octaves (stored last, so older patches keep their slots; shown with the shared rows)
+    public static let octIndex = allIndex + 1
     /// the voice and the setting a parameter belongs to (nil for the shared ones)
     public static func voiceSetting(_ i: Int) -> (voice: Int, setting: Int)? {
         i >= globals && i < globals + voices * perVoice ? ((i - globals) / perVoice, (i - globals) % perVoice) : nil
@@ -88,6 +90,7 @@ public enum FiveBraidsLayout {
         for v in 0..<voices { p.append(.trigger("g\(v + 1)", "\(v + 1)")) }
         for v in 0..<voices { p.append(.toggle("o\(v + 1)", "\(v + 1) on", true)) }
         p.append(.toggle("all", "edit all voices", false))
+        p.append(.integer("oct", "octave", -3, 3, 0))
         return p
     }
 
@@ -330,6 +333,7 @@ final class FiveBraidsNode: DSPNode {
         gk = glide < 0.002 ? 0.003 : 1 - expf(-1 / (glide * Float(sampleRate)))
         let chord = clampIndex(params[7], L.chords.count + 1), croot = clampIndex(params[8], 12)
         let coct = Int(params[9].rounded())
+        let octave = L.octIndex < paramCount ? 12 * params[L.octIndex].rounded() : 0
         let hasPitch = isConnected(connected, 0), hasTrig = isConnected(connected, 1)
         let np = hasPitch ? inVoices[0] : 1
         for (k, s) in v.enumerated() {
@@ -342,6 +346,7 @@ final class FiveBraidsNode: DSPNode {
                 note = L.note(k, freq: params[b], root: root, scale: scale, chord: chord, croot: croot, coct: coct,
                               cv: hasPitch ? cvSemitones(inputs[0][frames - 1]) : 0)
             }
+            note += octave
             let own = isConnected(connected, 2 + k) ? cvSemitones(inputs[2 + k][frames - 1]) : 0
             note += own
             readouts[15 + k] = own

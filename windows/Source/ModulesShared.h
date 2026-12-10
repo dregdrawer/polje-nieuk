@@ -302,6 +302,8 @@ namespace FiveBraidsLayout {
     inline int onIndex(int v) { return globals + voices * perVoice + voices + v; }
     /// the switch under the keyboard: a change to one voice's setting moves the same setting of every voice
     constexpr int allIndex = globals + voices * perVoice + 2 * voices;
+    /// every voice up or down whole octaves (stored last; shown with the shared rows)
+    constexpr int octIndex = allIndex + 1;
     extern const std::vector<std::string> algos, voiceParams, notes, scaleNames;
     struct Chord { std::string name; std::vector<int> iv; };
     extern const std::vector<Chord> chords;
