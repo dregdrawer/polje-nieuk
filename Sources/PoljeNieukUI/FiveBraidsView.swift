@@ -39,7 +39,7 @@ final class FiveBraidsDisplay: NativeDisplay {
         var algos: [CGRect] = [], chords: [CGRect] = [], keys: CGRect?
         var algoLabel: CGPoint?, chordLabel: CGPoint?
         /// across the foot: what a change to one voice moves — that voice / all five
-        var editLabel: CGPoint = .zero, editOne: CGRect = .zero, editAll: CGRect = .zero
+        var editOne: CGRect = .zero, editAll: CGRect = .zero
     }
 
     /// Height a grid of n buttons in so many columns takes, its label and the gap after it included.
@@ -50,10 +50,9 @@ final class FiveBraidsDisplay: NativeDisplay {
         let full = r0.insetBy(dx: BoxLayout.fiveBraidsGutter, dy: 0)
         let r = CGRect(x: full.minX, y: full.minY, width: full.width, height: full.height - Self.editH)
         var g = Geo(main: r)
-        let ey = full.maxY - 18, lw = textWidth("edit", size: 9) + 8
-        let bw = min((full.width - lw - 4) / 2, 140)
-        g.editLabel = CGPoint(x: full.minX, y: ey + 9)
-        g.editOne = CGRect(x: full.minX + lw, y: ey, width: bw, height: 18)
+        let ey = full.maxY - 18
+        let bw = min((full.width - 4) / 2, 140)
+        g.editOne = CGRect(x: full.minX, y: ey, width: bw, height: 18)
         g.editAll = CGRect(x: g.editOne.maxX + 4, y: ey, width: bw, height: 18)
         var sideBySide = false
         // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
@@ -143,7 +142,7 @@ final class FiveBraidsDisplay: NativeDisplay {
     // MARK: drawing
 
     private func notes() -> [Int] {
-        guard let d = dsp else { return [] }
+        guard let d = live else { return [] }
         return (0..<L.voices).compactMap { k in
             (node.params["l\(k + 1)"] ?? 0.8) > 0.01 && (node.params["o\(k + 1)"] ?? 1) > 0.5 ? Int(d.readouts[k].rounded()) : nil
         }
@@ -168,11 +167,14 @@ final class FiveBraidsDisplay: NativeDisplay {
 
     private func value(_ i: Int) -> Float { node.params[spec.params[i].key] ?? spec.params[i].def }
     /// What's playing now: automation, CV and the lanes included (the buttons and bars show this; a drag starts from `value`).
-    private func shown(_ i: Int) -> Float { dsp.map { $0.params[i] } ?? value(i) }
+    private func shown(_ i: Int) -> Float { live.map { $0.params[i] } ?? value(i) }
+    /// The sound engine, while audio runs. Off, its values stand still, so the box shows the settings themselves
+    /// (otherwise "all voices" edits, or anything done with audio off, never showed on the faders).
+    private var live: DSPNode? { model.isRunning ? dsp : nil }
     /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).
     private func barValue(_ k: Int, _ s: Int) -> Float {
         let i = L.base(k) + s, v = shown(i)
-        guard s == 0, let d = dsp else { return v }
+        guard s == 0, let d = live else { return v }
         let p = spec.params[i]
         return min(max(v + d.readouts[15 + k], p.min), p.max)
     }
@@ -273,7 +275,6 @@ final class FiveBraidsDisplay: NativeDisplay {
             for (k, q) in ge.chords.enumerated() { button(g, q, k == 0 ? "off" : L.chords[k - 1].name, on: k == c) }
         }
         if let kb = ge.keys { drawKeys(g, kb) }
-        g.draw(LiveText("edit", size: 9, color: Theme.dim), at: ge.editLabel, anchor: .leading)
         button(g, ge.editOne, "selected voice", on: !editsAll)
         button(g, ge.editAll, "all voices", on: editsAll)
     }
@@ -309,13 +310,22 @@ final class FiveBraidsDisplay: NativeDisplay {
         }
     }
 
+    /// Voice k's note from its settings alone (audio off): the scale, the chord and fine tune, no CV.
+    private func stillNote(_ k: Int) -> Float {
+        func at(_ i: Int) -> Float { value(i) }
+        func idx(_ i: Int, _ n: Int) -> Int { min(max(Int(at(i).rounded()), 0), n - 1) }
+        let b = L.base(k)
+        return L.note(k, freq: at(b), root: idx(4, 12), scale: idx(5, L.scaleNames.count), chord: idx(7, L.chords.count + 1),
+                      croot: idx(8, 12), coct: Int(at(9).rounded())) + at(b + 1)
+    }
+
     /// The value of voice k's setting s, in words: the note for freq, the setting's own words otherwise.
     private func label(_ k: Int, _ s: Int) -> String {
         let i = L.base(k) + s, p = spec.params[i]
         let v = shown(i)
         switch s {
         case 0:
-            let n = Int((dsp?.readouts[k] ?? v + 48).rounded())
+            let n = Int((live?.readouts[k] ?? stillNote(k)).rounded())
             return L.notes[((n % 12) + 12) % 12] + "\(n / 12 - 1)"
         case 5: return abs(v) < 0.02 ? "C" : (v < 0 ? "L" : "R") + "\(Int((abs(v) * 100).rounded()))"
         case 7: return v >= 4990 ? "drone" : p.display(v)

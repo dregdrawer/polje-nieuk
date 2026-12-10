@@ -29,7 +29,7 @@ struct Geo {
     std::vector<Rect> algos, chords;
     std::optional<Pt> algoLabel, chordLabel;
     /// across the foot: what a change to one voice moves — that voice / all five
-    Pt editLabel; Rect editOne, editAll;
+    Rect editOne, editAll;
 };
 
 Geo geo(Rect r0) {
@@ -37,10 +37,9 @@ Geo geo(Rect r0) {
     Rect full = r0.reduced(BoxLayout::fiveBraidsGutter, 0);
     Rect r(full.getX(), full.getY(), full.getWidth(), full.getHeight() - editH);
     Geo g; g.main = r;
-    float ey = full.getBottom() - 18, lw = textWidth("edit", 9) + 8;
-    float bw = std::min((full.getWidth() - lw - 4) / 2, 140.0f);
-    g.editLabel = Pt(full.getX(), ey + 9);
-    g.editOne = Rect(full.getX() + lw, ey, bw, 18);
+    float ey = full.getBottom() - 18;
+    float bw = std::min((full.getWidth() - 4) / 2, 140.0f);
+    g.editOne = Rect(full.getX(), ey, bw, 18);
     g.editAll = Rect(g.editOne.getRight() + 4, ey, bw, 18);
     bool sideBySide = false;
     // wide: a panel at the side for the algorithms and chords, and the keyboard right across the bottom
@@ -158,14 +157,23 @@ public:
     int selected() const { return std::clamp(int(std::round(p("sel", 0))), 0, L::voices - 1); }
     float value(int i) const { auto& ps = spec.params[size_t(i)]; return p(ps.key, ps.def); }
     /// What's playing now: automation, CV and the lanes included (drawn); a drag starts from `value`.
-    float shown(int i) { if (auto* d = dsp()) return d->params[size_t(i)]; return value(i); }
+    /// the sound engine, while audio runs (off, its values stand still: the box shows the settings themselves)
+    DSPNode* live() { return model.isRunning ? dsp() : nullptr; }
+    float shown(int i) { if (auto* d = live()) return d->params[size_t(i)]; return value(i); }
+    /// voice k's note from its settings alone (audio off): the scale, the chord and fine tune, no CV
+    float stillNote(int k) {
+        auto idx = [this](int i, int n) { return std::clamp(int(std::round(value(i))), 0, n - 1); };
+        int b = L::base(k);
+        return L::note(k, value(b), idx(4, 12), idx(5, int(L::scaleNames.size())), idx(7, int(L::chords.size()) + 1),
+                       idx(8, 12), int(std::round(value(9)))) + value(b + 1);
+    }
     float norm(int i) { return spec.params[size_t(i)].normalized(shown(i)); }
     /// Where voice k's setting s sits on its bar: freq also moves with the voice's own pitch inlet (an LFO on it).
     float barNorm(int k, int s) {
         int i = L::base(k) + s;
         auto& ps = spec.params[size_t(i)];
         float v = shown(i);
-        if (s == 0) if (auto* d = dsp()) v = std::clamp(v + d->readouts[size_t(15 + k)], ps.min, ps.max);
+        if (s == 0) if (auto* d = live()) v = std::clamp(v + d->readouts[size_t(15 + k)], ps.min, ps.max);
         return ps.normalized(v);
     }
     bool editsAll() const { return p("all", 0) > 0.5f; }
@@ -173,7 +181,7 @@ public:
 
     std::vector<int> notes() {
         std::vector<int> out;
-        auto* d = dsp();
+        auto* d = live();
         if (!d) return out;
         for (int k = 0; k < L::voices; ++k)
             if (p("l" + std::to_string(k + 1), 0.8f) > 0.01f && isOn(k)) out.push_back(int(std::round(d->readouts[size_t(k)])));
@@ -223,8 +231,8 @@ public:
         float v = shown(i);
         switch (s) {
         case 0: {
-            auto* d = dsp();
-            int n = int(std::round(d ? d->readouts[size_t(k)] : v + 48));
+            auto* d = live();
+            int n = int(std::round(d ? d->readouts[size_t(k)] : stillNote(k)));
             return u8s(L::notes[size_t(((n % 12) + 12) % 12)]) + juce::String(int(std::floor(double(n) / 12)) - 1);
         }
         case 5: return std::abs(v) < 0.02f ? juce::String("C") : juce::String(v < 0 ? "L" : "R") + juce::String(int(std::round(std::abs(v) * 100)));
@@ -288,7 +296,6 @@ public:
             for (size_t k = 0; k < ge.chords.size(); ++k) button(g, ge.chords[k], k == 0 ? juce::String("off") : u8s(L::chords[k - 1].name), int(k) == c);
         }
         if (ge.keys) drawKeys(g, *ge.keys);
-        g.textLeft("edit", ge.editLabel, 9, Theme::dim());
         button(g, ge.editOne, "selected voice", !editsAll());
         button(g, ge.editAll, "all voices", editsAll());
     }
