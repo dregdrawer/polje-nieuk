@@ -40,6 +40,17 @@ jobs:
           New-Item -ItemType Directory -Force out/polje-nieuk | Out-Null
           Copy-Item $exe.FullName "out/polje-nieuk/polje nieuk.exe"
           Compress-Archive -Path out/polje-nieuk -DestinationPath polje-nieuk-windows-x64.zip
+      - name: Needs no Visual C++ redistributable
+        shell: pwsh
+        run: |
+          # this machine has the runtime installed, so a missing one only shows in the exe's list of DLLs
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Select-Object -First 1
+          if (-not $dumpbin) { "dumpbin not found"; exit 1 }
+          $deps = & $dumpbin.FullName /dependents "out/polje-nieuk/polje nieuk.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $deps
+          if ($deps -match "MSVCP|VCRUNTIME|api-ms-win-crt|ucrtbase") { "the exe needs the Visual C++ runtime installed"; exit 1 }
       - name: Run it and take a screenshot
         shell: pwsh
         run: |

@@ -11,6 +11,10 @@ if (APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 endif()
 
+# the C++ runtime goes inside the exe: otherwise it won't start on a PC without Microsoft's Visual C++
+# redistributable ("MSVCP140.dll was not found"). Set before JUCE, so every library is built the same way
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 if (MSVC)
   # M_PI etc. for the Eurorack code; no min/max macros from windows.h
   add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
