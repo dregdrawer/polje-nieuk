@@ -182,7 +182,7 @@ the window keeps working and the top bar says "waiting for the system audio…".
 
 ### Windows
 
-Download `polje-nieuk-windows-x64.zip` from the Releases page, unzip it and run `polje nieuk.exe` (Windows 10 / 11,
+Download the `windows-x64` zip from the Releases page, unzip it and run `polje nieuk.exe` (nothing else to install; Windows 10 / 11,
 64-bit). It is the same app: the same modules with the same sound, the same boxes, rows, cables and displays,
 and the same patch files, so a patch saved on the Mac or iPad opens on Windows and back. Audio goes through
 Windows Audio (WASAPI); pick the disting NT (or any interface) under IN / OUT in the top bar.
